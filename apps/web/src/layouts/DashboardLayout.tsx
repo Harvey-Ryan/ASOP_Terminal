@@ -144,6 +144,13 @@ function ProfileDropdown({
         >
           Notification Settings
         </Link>
+        <Link
+          to="/dashboard/link"
+          onClick={onClose}
+          className="mt-2 block text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          Desktop apps
+        </Link>
       </div>
     </div>
   );
