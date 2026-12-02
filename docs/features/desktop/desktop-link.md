@@ -41,3 +41,14 @@
   `UserNotificationPrefs.overlay*`.
 - Your data: export and delete cover every desktop model (tokens are listed
   without their hash).
+- App updates (v1.67.0): `GET /api/desktop/app/latest?app=asop-overlay&channel=stable|beta`
+  is public and passes on `asop-overlay-<channel>.json` from the newest
+  published GitHub release of the app's repo (`ASOP_OVERLAY_REPO`, default
+  Harvey-Ryan/smart-citizen-ASOP; stable = `/releases/latest`, beta = newest
+  non-draft, prereleases included), or `{ release: null }`
+  (`lib/desktopAppFeed.ts`). That file is a manifest signed by the app's
+  release workflow; ASOP checks only its shape, app and channel, never signs
+  or changes it, and the app checks the signature against keys built into it.
+  Cached 10 minutes; the last good answer is served when GitHub fails (503
+  with none). Releases are drafts until a maintainer publishes one, and only
+  published releases are served. A new desktop app goes into `DESKTOP_APPS`.
