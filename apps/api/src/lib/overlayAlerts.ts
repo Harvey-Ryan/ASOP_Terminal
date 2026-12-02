@@ -10,6 +10,8 @@ import {
   LOOT_ALERT_TTL_MS,
   OVERLAY_PREF_FOR,
   TRADE_ALERT_TTL_MS,
+  eventAlertDue,
+  eventAlertExpiresAt,
   eventAlertVersion,
   overlayAlertId,
   type OverlayAlertDto,
@@ -52,9 +54,13 @@ export async function overlayAlertsFor(
           status: { notIn: ['COMPLETED', 'CANCELLED', 'ENDED'] },
         },
       },
-      select: { event: { select: { id: true, name: true, guildId: true, startTime: true } } },
+      select: {
+        event: { select: { id: true, name: true, guildId: true, startTime: true, endTime: true, status: true } },
+      },
     });
+    // The same phase rule as the Events tab (eventPhase, v1.68.0), so the two never disagree.
     for (const { event: e } of rsvps) {
+      if (!eventAlertDue(e, now)) continue;
       out.push({
         id: overlayAlertId('event.starting', e.id, eventAlertVersion(e.startTime)),
         kind: 'event.starting',
@@ -62,7 +68,7 @@ export async function overlayAlertsFor(
         body: 'Starts soon',
         guildId: e.guildId,
         at: e.startTime.toISOString(),
-        expiresAt: new Date(e.startTime.getTime() + EVENT_ALERT_AFTER_MS).toISOString(),
+        expiresAt: new Date(eventAlertExpiresAt(e)).toISOString(),
         url: `${WEB_URL()}/dashboard/servers/${e.guildId}`,
       });
     }

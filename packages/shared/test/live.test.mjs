@@ -17,6 +17,7 @@ function harness(tables = {}) {
       itemSession: async (id) => ({ i1: 's1' })[id] ?? null,
       lootAuctionSession: async (id) => ({ la1: 's2' })[id] ?? null,
       auctionGuild: async (id) => ({ a1: 'g9' })[id] ?? null,
+      eventGuild: async (id) => ({ e1: 'g5' })[id] ?? null,
     },
     queue: { add: (topics, tx) => sent.push({ topics: topics.sort(), tx }) },
     onError: (err) => {
@@ -44,7 +45,7 @@ test("writes to watched models become topics; reads and other models don't", asy
     async () => ({ count: 2 }),
   );
   await mw({ model: 'LootSession', action: 'findMany', args: {} }, async () => []);
-  await mw({ model: 'Event', action: 'update', args: {} }, async () => ({ id: 'e1' }));
+  await mw({ model: 'Job', action: 'update', args: {} }, async () => ({ id: 'j1' }));
   assert.deepEqual(sent, [
     { topics: ['loot-event:e1', 'loot-guild:g1', 'loot:s1'], tx: false },
     { topics: ['loot:s1'], tx: false },
@@ -109,4 +110,17 @@ test('topics a browser may ask for', () => {
   assert.equal(liveTopicGuild('loot:42'), null);
   assert.deepEqual(parseLiveNotice('{"t":["loot:a",3]}'), ['loot:a']);
   assert.deepEqual(parseLiveNotice('nonsense'), []);
+});
+
+test('event, sign-up and waitlist writes tell the desktop stream about the host server (v1.68.0)', async () => {
+  const { mw, sent } = harness();
+  await mw({ model: 'Event', action: 'update', args: {} }, async () => ({ id: 'e1', guildId: 'g5' }));
+  await mw({ model: 'EventRsvp', action: 'upsert', args: {} }, async () => ({ id: 'r1', eventId: 'e1' }));
+  await mw({ model: 'EventWaitlist', action: 'create', args: {} }, async () => ({ id: 1, eventId: 'e1' }));
+  assert.deepEqual(
+    sent.map((s) => s.topics),
+    [['events-guild:g5'], ['events-guild:g5'], ['events-guild:g5']],
+  );
+  // Browsers can't ask for it; only the desktop stream subscribes.
+  assert.equal(isLiveTopic('events-guild:g5'), false);
 });

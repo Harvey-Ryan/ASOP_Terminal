@@ -122,7 +122,7 @@ describe('device sign-in', () => {
     expect(tok.headers['set-cookie']).toBeUndefined();
     expect(tok.body.data).toMatchObject({
       discordId: p.id,
-      scopes: ['blueprints:read', 'blueprints:write', 'alerts:read'],
+      scopes: ['blueprints:read', 'blueprints:write', 'alerts:read', 'events:read', 'events:write'],
     });
     const token = tok.body.data.token as string;
     // Only the hash is stored.

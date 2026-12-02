@@ -23,6 +23,7 @@ import { newDesktopSecret, requireDesktopToken, sha256 } from '../../lib/desktop
 import { rateLimitKey } from '../app.js';
 import { desktopBlueprintsRouter } from './desktopBlueprints.js';
 import { desktopAlertsRouter } from './desktopAlerts.js';
+import { desktopEventsRouter } from './desktopEvents.js';
 import {
   DESKTOP_APPS,
   DESKTOP_APP_CHANNELS,
@@ -197,6 +198,7 @@ desktopRouter.get('/app/latest', async (req: Request, res: Response) => {
 
 desktopRouter.use(desktopBlueprintsRouter);
 desktopRouter.use(desktopAlertsRouter);
+desktopRouter.use(desktopEventsRouter);
 
 // Anything else under /api/desktop: a JSON 404, never the website.
 desktopRouter.use((_req: Request, res: Response) => fail(res, 404, 'Not found'));
