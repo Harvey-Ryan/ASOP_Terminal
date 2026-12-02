@@ -47,6 +47,8 @@ import { memberPinsRouter } from './routes/memberPins.js';
 import { liveRouter } from './routes/live.js';
 import { myDataRouter } from './routes/myData.js';
 import { assistantRouter } from './routes/assistant.js';
+import { desktopRouter } from './routes/desktop.js';
+import { desktopLinkRouter } from './routes/desktopLink.js';
 import { logRequest, normalizePath, deriveModule, extractGuildId, requestLoggingOn } from '../lib/requestLogger.js';
 import type { ApiResponse } from '@dem/shared';
 import { discordBusyAsServiceUnavailable } from '../lib/memberRoles.js';
@@ -130,6 +132,11 @@ export function createServer(): express.Express {
 
   // A refusal caused only by Discord being unreachable answers 503 "try again" (v1.11.1).
   app.use(discordBusyAsServiceUnavailable);
+
+  // ── Desktop apps (v1.66.0) ─────────────────────────────────────────────────
+  // Token sign-in, before the cookie session so desktop requests never get a
+  // cookie; the router answers everything under /api/desktop itself.
+  app.use('/api/desktop', desktopRouter);
 
   // ── Session ────────────────────────────────────────────────────────────────
 
@@ -306,6 +313,7 @@ export function createServer(): express.Express {
   // ── Routes ─────────────────────────────────────────────────────────────────
 
   app.use('/api/auth', authRouter);
+  app.use('/api', desktopLinkRouter);
   app.use('/api/guilds', eventsRouter);
   app.use('/api/guilds', imagesRouter);
   app.use('/api/guilds', settingsRouter);

@@ -66,6 +66,7 @@ const TournamentSettingsPage = lazyPage(
 );
 const KanbanPage = lazyPage(() => import('./pages/KanbanPage'), 'KanbanPage');
 const NotificationSettingsPage = lazyPage(() => import('./pages/NotificationSettingsPage'), 'NotificationSettingsPage');
+const DesktopLinkPage = lazyPage(() => import('./pages/DesktopLinkPage'), 'DesktopLinkPage');
 // TrafficPage (pages/TrafficPage.tsx) is unrouted while request logging is off (v1.21.1).
 const TournamentPage = lazyPage(() => import('./pages/TournamentPage'), 'TournamentPage');
 const FleetSettingsPage = lazyPage(() => import('./pages/settings/FleetSettingsPage'), 'FleetSettingsPage');
@@ -488,6 +489,8 @@ export default function App() {
               <Route path="feed" element={<AdminFeedPage />} />
             </Route>
             <Route path="settings/notifications" element={<NotificationSettingsPage />} />
+            {/* Desktop link (v1.66.0): approve a desktop app's sign-in code, signed-in apps, overlay alerts. */}
+            <Route path="link" element={<DesktopLinkPage />} />
           </Route>
 
           {/* The bare domain → dashboard (ProtectedRoute sends signed-out people to /login) */}

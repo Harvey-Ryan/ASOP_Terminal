@@ -1,0 +1,178 @@
+// Desktop link (v1.66.0): the API desktop apps (Smart Citizen) talk to, at
+// /api/desktop. Mounted before the cookie session (server/app.ts): everything
+// here is either public (starting a sign-in) or needs a desktop token
+// (lib/desktopAuth.ts). The website's side (approving a code, listing and
+// signing out devices) is routes/desktopLink.ts, on the cookie session.
+
+import crypto from 'node:crypto';
+import { Router, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import {
+  DESKTOP_SCOPES,
+  DEVICE_CODE_TTL_MS,
+  DEVICE_POLL_INTERVAL_S,
+  MAX_DESKTOP_DEVICES,
+  cleanAppVersion,
+  cleanDeviceLabel,
+  userCodeFrom,
+  type ApiResponse,
+  type DeviceLinkStartDto,
+} from '@dem/shared';
+import { prisma } from '../../lib/prisma.js';
+import { newDesktopSecret, requireDesktopToken, sha256 } from '../../lib/desktopAuth.js';
+import { rateLimitKey } from '../app.js';
+import { desktopBlueprintsRouter } from './desktopBlueprints.js';
+import { desktopAlertsRouter } from './desktopAlerts.js';
+
+export const desktopRouter = Router();
+
+const fail = (res: Response, status: number, error: string) =>
+  res.status(status).json({ success: false, error } satisfies ApiResponse);
+
+// Limits apply in production only, like the rest of the API.
+if (process.env.NODE_ENV === 'production') {
+  const message = { success: false, error: 'Too many requests, please try again later' };
+  // Starting sign-ins and polling for them, by address (nobody is signed in yet).
+  desktopRouter.use(
+    '/device',
+    rateLimit({ windowMs: 15 * 60_000, max: 300, keyGenerator: rateLimitKey, standardHeaders: true, message }),
+  );
+  // Everything else, per token (falls back to the address).
+  desktopRouter.use(
+    rateLimit({
+      windowMs: 15 * 60_000,
+      max: 600,
+      keyGenerator: (req) => {
+        const h = req.headers.authorization;
+        return h?.startsWith('Bearer ') ? `tok:${sha256(h.slice(7))}` : rateLimitKey(req);
+      },
+      standardHeaders: true,
+      message,
+    }),
+  );
+}
+
+const WEB_URL = () => process.env.WEB_URL ?? 'http://localhost:5173';
+
+// ── POST /api/desktop/device/start { label, appVersion } ─────────────────────
+// The app shows userCode (and verifyUrl) and keeps deviceCode to poll with.
+
+desktopRouter.post('/device/start', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { label?: unknown; appVersion?: unknown };
+  const deviceCode = newDesktopSecret('asopdc_');
+  const expiresAt = new Date(Date.now() + DEVICE_CODE_TTL_MS);
+  // Clear out expired codes now and then (cheap, indexed).
+  await prisma.deviceAuthRequest.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const userCode = userCodeFrom(crypto.randomBytes(8));
+    try {
+      await prisma.deviceAuthRequest.create({
+        data: {
+          deviceCodeHash: sha256(deviceCode),
+          userCode,
+          label: cleanDeviceLabel(body.label),
+          appVersion: cleanAppVersion(body.appVersion),
+          expiresAt,
+        },
+      });
+      res.json({
+        success: true,
+        data: {
+          deviceCode,
+          userCode,
+          verifyUrl: `${WEB_URL()}/dashboard/link?code=${encodeURIComponent(userCode)}`,
+          expiresIn: Math.round(DEVICE_CODE_TTL_MS / 1000),
+          interval: DEVICE_POLL_INTERVAL_S,
+        },
+      } satisfies ApiResponse<DeviceLinkStartDto>);
+      return;
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'P2002') throw err; // a code clash: try another
+    }
+  }
+  fail(res, 503, 'Could not make a sign-in code, try again');
+});
+
+// ── POST /api/desktop/device/token { deviceCode } ────────────────────────────
+// 428 pending (keep polling), 403 denied, 410 expired or already used; 200
+// hands over the token once.
+
+desktopRouter.post('/device/token', async (req: Request, res: Response) => {
+  const deviceCode = (req.body as { deviceCode?: unknown } | undefined)?.deviceCode;
+  if (typeof deviceCode !== 'string' || deviceCode.length > 200) {
+    fail(res, 400, 'Send deviceCode');
+    return;
+  }
+  const hash = sha256(deviceCode);
+  const result = await prisma.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "DeviceAuthRequest" WHERE "deviceCodeHash" = ${hash} FOR UPDATE`;
+    if (!row) return { status: 410 as const, error: 'That sign-in code expired. Start again from the app.' };
+    const r = await tx.deviceAuthRequest.findUniqueOrThrow({ where: { id: row.id } });
+    if (r.expiresAt.getTime() < Date.now() || r.status === 'USED')
+      return { status: 410 as const, error: 'That sign-in code expired. Start again from the app.' };
+    if (r.status === 'DENIED') return { status: 403 as const, error: 'Sign-in was refused on the ASOP website.' };
+    if (r.status !== 'APPROVED' || !r.approvedByUserId) return { status: 428 as const, error: 'authorization_pending' };
+
+    // Oldest devices beyond the limit are signed out.
+    const live = await tx.desktopToken.findMany({
+      where: { userId: r.approvedByUserId, revokedAt: null },
+      orderBy: { lastUsedAt: 'desc' },
+      select: { id: true },
+    });
+    const drop = live.slice(MAX_DESKTOP_DEVICES - 1).map((t) => t.id);
+    if (drop.length) await tx.desktopToken.updateMany({ where: { id: { in: drop } }, data: { revokedAt: new Date() } });
+
+    const token = newDesktopSecret();
+    const created = await tx.desktopToken.create({
+      data: {
+        userId: r.approvedByUserId,
+        tokenHash: sha256(token),
+        scopes: JSON.stringify(DESKTOP_SCOPES),
+        label: r.label,
+        appVersion: r.appVersion,
+      },
+      include: { user: { select: { discordId: true, username: true, globalName: true } } },
+    });
+    await tx.deviceAuthRequest.update({ where: { id: r.id }, data: { status: 'USED' } });
+    return {
+      status: 200 as const,
+      data: {
+        token,
+        deviceId: created.id,
+        scopes: [...DESKTOP_SCOPES],
+        discordId: created.user.discordId,
+        username: created.user.globalName ?? created.user.username,
+      },
+    };
+  });
+  if (result.status !== 200) {
+    fail(res, result.status, result.error);
+    return;
+  }
+  res.json({ success: true, data: result.data } satisfies ApiResponse);
+});
+
+// ── GET /api/desktop/me ──────────────────────────────────────────────────────
+
+desktopRouter.get('/me', requireDesktopToken(), (req: Request, res: Response) => {
+  const d = req.desktop!;
+  res.json({
+    success: true,
+    data: { discordId: d.discordId, username: d.username, deviceId: d.tokenId, scopes: d.scopes },
+  } satisfies ApiResponse);
+});
+
+// ── POST /api/desktop/sign-out ───────────────────────────────────────────────
+// The app's own "Sign out": the token stops working at once.
+
+desktopRouter.post('/sign-out', requireDesktopToken(), async (req: Request, res: Response) => {
+  await prisma.desktopToken.update({ where: { id: req.desktop!.tokenId }, data: { revokedAt: new Date() } });
+  res.json({ success: true } satisfies ApiResponse);
+});
+
+desktopRouter.use(desktopBlueprintsRouter);
+desktopRouter.use(desktopAlertsRouter);
+
+// Anything else under /api/desktop: a JSON 404, never the website.
+desktopRouter.use((_req: Request, res: Response) => fail(res, 404, 'Not found'));

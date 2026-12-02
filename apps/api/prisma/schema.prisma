@@ -14,7 +14,7 @@ datasource db {
 /// Application user – one record per Discord account that has logged in.
 model User {
   id            String   @id @default(cuid())
-  discordId     String   @unique     // Discord snowflake
+  discordId     String   @unique // Discord snowflake
   username      String
   discriminator String
   globalName    String?
@@ -23,26 +23,27 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  rsiHandle    String?
+  rsiHandle     String?
   /// Secret in the personal calendar feed link (/api/calendar/<token>.ics, v1.16.0); reset replaces it
   calendarToken String? @unique
 
-  accounts           Account[]
-  guildMembers       GuildMember[]
-  templates          EventTemplate[]
-  notificationPrefs  UserNotificationPrefs?
-  memberPins         MemberPin[]
+  accounts          Account[]
+  guildMembers      GuildMember[]
+  templates         EventTemplate[]
+  notificationPrefs UserNotificationPrefs?
+  memberPins        MemberPin[]
+  desktopTokens     DesktopToken[]
 }
 
 /// OAuth tokens for a user/provider pair.
 /// Supports multiple providers in the future (e.g. a second Discord account).
 model Account {
   id                String   @id @default(cuid())
-  provider          String   // "discord"
-  providerAccountId String   // Discord user snowflake
+  provider          String // "discord"
+  providerAccountId String // Discord user snowflake
   accessToken       String
   refreshToken      String?
-  expiresAt         Int?     // Unix timestamp
+  expiresAt         Int? // Unix timestamp
   tokenType         String?
   scope             String?
   createdAt         DateTime @default(now())
@@ -61,34 +62,34 @@ model Account {
 /// All event data is strictly scoped by guildId (the Discord snowflake).
 model Guild {
   id        String   @id @default(cuid())
-  guildId   String   @unique   // Discord snowflake – the canonical multi-tenant key
+  guildId   String   @unique // Discord snowflake – the canonical multi-tenant key
   name      String
   icon      String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  settings        GuildSettings?
-  members         GuildMember[]
-  templates       EventTemplate[]
-  eventShares     EventGuildShare[]
-  memberPins      MemberPin[]
-  allyLinksA      GuildAlly[]       @relation("AllyGuildA")
-  allyLinksB      GuildAlly[]       @relation("AllyGuildB")
+  settings    GuildSettings?
+  members     GuildMember[]
+  templates   EventTemplate[]
+  eventShares EventGuildShare[]
+  memberPins  MemberPin[]
+  allyLinksA  GuildAlly[]       @relation("AllyGuildA")
+  allyLinksB  GuildAlly[]       @relation("AllyGuildB")
 }
 
 /// The role a User holds within a Guild.
 model GuildMember {
-  id        String   @id @default(cuid())
+  id             String   @id @default(cuid())
   /// OWNER | ADMIN | ORGANIZER | MEMBER
-  role      String   @default("MEMBER")
+  role           String   @default("MEMBER")
   /// Per-guild RSI citizen handle (distinct from User.rsiHandle which is fleet-only)
   rsiHandle      String?
   /// True once the member has completed the bio-token verification flow for this guild
   rsiVerified    Boolean  @default(false)
   /// Pending verification token — cleared on successful verify
   rsiVerifyToken String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   userId  String
   guildId String
@@ -102,95 +103,95 @@ model GuildMember {
 /// Per-guild configuration for bot features and channel routing.
 /// Created on first bot interaction; all fields are optional until configured.
 model GuildSettings {
-  id              String   @id @default(cuid())
+  id                        String   @id @default(cuid())
   /// Discord channel snowflake for posting forum threads
-  forumChannelId  String?
+  forumChannelId            String?
   /// Discord channel snowflake for Discord Scheduled Events
-  eventChannelId  String?
+  eventChannelId            String?
   /// Discord category snowflake for auto-created voice channels
-  voiceCategoryId String?
+  voiceCategoryId           String?
   /// Discord channel snowflake for loot roll output
-  lootChannelId   String?
-  timezone        String   @default("UTC")
+  lootChannelId             String?
+  timezone                  String   @default("UTC")
   /// JSON: string[] — Discord role snowflake IDs allowed to create events (empty = admin-only)
-  eventCreatorRoles String @default("[]")
+  eventCreatorRoles         String   @default("[]")
   /// JSON: string[] — Discord role snowflake IDs allowed to edit module settings (empty = admin-only)
-  moduleEditorRoles String @default("[]")
+  moduleEditorRoles         String   @default("[]")
   /// JSON: string[] — Discord role snowflake IDs allowed to view events and loot on the dashboard
-  viewerRoles       String @default("[]")
+  viewerRoles               String   @default("[]")
   /// Custom label for the DKP currency shown throughout the UI and bot messages (e.g. "Credits", "Points")
-  dkpLabel          String @default("DKP")
+  dkpLabel                  String   @default("DKP")
   /// Discord channel snowflake for standalone DKP auction announcements
-  dkpAnnouncementChannelId String?
+  dkpAnnouncementChannelId  String?
   /// JSON: string[] — Discord role snowflake IDs allowed to create standalone loot sessions (empty = manager-only)
-  lootDraftCreatorRoles String @default("[]")
+  lootDraftCreatorRoles     String   @default("[]")
   /// Whether the Event Bot module is enabled for this guild
-  eventBotEnabled       Boolean  @default(true)
+  eventBotEnabled           Boolean  @default(true)
   /// Whether the DKP / Auctions module is enabled for this guild
-  dkpEnabled            Boolean  @default(true)
+  dkpEnabled                Boolean  @default(true)
   /// Whether the Loot module is enabled for this guild
-  lootEnabled           Boolean  @default(true)
+  lootEnabled               Boolean  @default(true)
   /// Whether the Exchange module is enabled for this guild
-  exchangeEnabled       Boolean  @default(true)
+  exchangeEnabled           Boolean  @default(true)
   /// Whether the Fleet Registry module is enabled for this guild
-  fleetEnabled          Boolean  @default(true)
+  fleetEnabled              Boolean  @default(true)
   /// Whether the Blueprints module is enabled for this guild
-  blueprintsEnabled     Boolean  @default(true)
+  blueprintsEnabled         Boolean  @default(true)
   /// Whether the Crafting Calculator module is enabled for this guild
-  craftingEnabled       Boolean  @default(true)
-  wikeloEnabled       Boolean  @default(true)
+  craftingEnabled           Boolean  @default(true)
+  wikeloEnabled             Boolean  @default(true)
   /// Whether the Activity (RoleCallBot) module is enabled for this guild
-  activityEnabled       Boolean  @default(true)
+  activityEnabled           Boolean  @default(true)
   /// Default duration in hours for new standalone DKP auctions (1–168)
-  dkpDefaultAuctionDuration Int  @default(24)
+  dkpDefaultAuctionDuration Int      @default(24)
   /// Minimum valid bid amount for DKP auctions (0 = no minimum)
-  dkpMinBid             Int      @default(0)
+  dkpMinBid                 Int      @default(0)
   /// Default loot method for new sessions: RANDOM_ROLL | DKP | SNAKE_DRAFT
-  lootDefaultMethod     String   @default("RANDOM_ROLL")
+  lootDefaultMethod         String   @default("RANDOM_ROLL")
   /// RSI org tag for roster sync (e.g. "ASOP")
-  rsiOrgTag             String?
+  rsiOrgTag                 String?
   /// The server's logo for briefings (v1.36.0): an uploaded image (/uploads/…) or https link
-  logoUrl               String?
+  logoUrl                   String?
   /// Short 4-char alphanumeric tag identifying this guild in alliance context (e.g. "ASOP")
-  allianceTag           String?
+  allianceTag               String?
   /// JSON: string[] — Discord role snowflake IDs allowed to manage alliances (empty = guild-manager-only)
-  allianceManagerRoles  String   @default("[]")
+  allianceManagerRoles      String   @default("[]")
   /// Listed in the ally directory, so other orgs can find this one by name or tag
-  allyDirectoryListed   Boolean  @default(false)
+  allyDirectoryListed       Boolean  @default(false)
   /// Private ally code (8 chars, no 0/O/1/I) another org can paste to send a
   /// request even when this org isn't listed. Generated on first use.
-  allyCode              String?  @unique
+  allyCode                  String?  @unique
   /// Discord channel for ally notices: requests (with Accept / Reject buttons),
   /// answers, and allies leaving. Null = no notices (the Allies page badge only).
-  allyNoticeChannelId   String?
+  allyNoticeChannelId       String?
   /// Whether regular members can see the Guild Activity and Event Planning heat maps
-  activityHeatmapPublic Boolean  @default(true)
+  activityHeatmapPublic     Boolean  @default(true)
   /// Whether the Tournaments module is enabled for this guild
-  tournamentsEnabled    Boolean  @default(true)
+  tournamentsEnabled        Boolean  @default(true)
   /// When true, ELO ratings and change deltas are hidden from the tournament UI
-  tournamentHideElo     Boolean  @default(false)
+  tournamentHideElo         Boolean  @default(false)
   /// Discord forum channel snowflake where tournament threads are created by default
-  tournamentChannelId   String?
+  tournamentChannelId       String?
   /// Discord text/announcement channel snowflake where H2H results are posted
-  h2hChannelId          String?
+  h2hChannelId              String?
   /// Discord text channel snowflake for the live ASOP status embed (version, game data)
-  statusChannelId        String?
+  statusChannelId           String?
   /// StarStrings LIVE updates are announced here (v1.35.0); starStringsPosted = "<channel id>:<build>" last posted
-  starStringsChannelId   String?
-  starStringsPosted      String?
+  starStringsChannelId      String?
+  starStringsPosted         String?
   /// Message id of the status embed the bot keeps editing (bot-managed)
-  statusMessageId        String?
+  statusMessageId           String?
   /// Job board (v1.21.0): module switch, and an optional Discord channel where jobs are posted
-  jobsEnabled            Boolean  @default(true)
-  jobsChannelId          String?
+  jobsEnabled               Boolean  @default(true)
+  jobsChannelId             String?
   /// Officers hid the setup checklist card on the server page (v1.15.0); Module Settings still shows it
-  setupHidden            Boolean  @default(false)
+  setupHidden               Boolean  @default(false)
   /// Channel that message lives in, so a moved setting can clean up the old one (bot-managed)
-  statusMessageChannelId String?
+  statusMessageChannelId    String?
   /// Hash of the last embed content posted, to skip edits when nothing changed (bot-managed)
-  statusEmbedHash        String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  statusEmbedHash           String?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
 
   guildId String @unique
   guild   Guild  @relation(fields: [guildId], references: [id], onDelete: Cascade)
@@ -200,21 +201,21 @@ model GuildSettings {
 
 /// A scheduled event within a guild.
 model Event {
-  id             String    @id @default(cuid())
-  guildId        String
-  name           String
-  description    String?
+  id          String    @id @default(cuid())
+  guildId     String
+  name        String
+  description String?
   /// Free-text assembly location shown in the embed and Discord event
-  musterPoint    String?
-  startTime      DateTime
-  endTime        DateTime?
+  musterPoint String?
+  startTime   DateTime
+  endTime     DateTime?
 
   discordEventId  String?
   threadId        String?
   /// Discord message snowflake for the roster embed (first message in the thread)
   rosterMessageId String?
   /// JSON: string[] — Discord VC channel snowflakes created for this event
-  vcIds           String   @default("[]")
+  vcIds           String  @default("[]")
 
   /// DAILY | WEEKLY | BIWEEKLY | MONTHLY | MONTHLY_WEEKDAY | MONTHLY_LAST_WEEKDAY — null means
   /// one-off (or a series that was stopped). Rules: packages/shared/src/recurrence.ts
@@ -228,54 +229,54 @@ model Event {
   /// (weekday, day of month, time of day). Null = use this occurrence's start.
   recurAnchor     DateTime?
   /// JSON: {name:string,count:number}[] — role slots defined by the organiser
-  roles           String   @default("[]")
+  roles           String    @default("[]")
   /// JSON: string[] — VC names to create 30 min before start
-  vcNames         String   @default("[]")
+  vcNames         String    @default("[]")
   /// Whether to create an additional PTT-enforced Briefing VC for this event
-  briefingChannel Boolean  @default(false)
+  briefingChannel Boolean   @default(false)
   /// URL path to cover image stored in the server image library
   imageUrl        String?
 
   /// PENDING | ACTIVE | ENDED | COMPLETED | CANCELLED (an upcoming occurrence called off,
   /// e.g. by stopping its series; treated as finished everywhere)
-  status          String   @default("PENDING")
+  status              String    @default("PENDING")
   /// Last time at least one event VC had a member present (for inactivity detection)
-  lastVcActivityAt DateTime?
+  lastVcActivityAt    DateTime?
   /// Set when the admin completes the loot prompt on the web dashboard
-  hadLoot         Boolean?
-  lootNotes       String?
+  hadLoot             Boolean?
+  lootNotes           String?
   /// After-action notes (v1.19.0): SUCCESS | PARTIAL | FAILED, the officer's write-up, who (Discord id, name) and when
-  aarOutcome      String?
-  aarNotes        String?
+  aarOutcome          String?
+  aarNotes            String?
   /// Mission briefing published (v1.36.0); the roster shows briefingSummary and a Briefing button
   briefingPublishedAt DateTime?
   briefingSummary     String?
   /// The EventTemplate this event was made from (v1.41.0); no relation, templates are soft-deleted
   templateId          String?
-  aarById         String?
-  aarByName       String?
-  aarAt           DateTime?
+  aarById             String?
+  aarByName           String?
+  aarAt               DateTime?
   /// JSON: string[] — Discord user IDs that were active in event VCs when the event ended
-  vcAttendees     String   @default("[]")
+  vcAttendees         String    @default("[]")
   /// JSON: string[] — user IDs confirmed as attendees after the audit
-  confirmedAttendees String?
+  confirmedAttendees  String?
   /// Set by the bot after it finishes VC cleanup / thread archiving
-  botCleanedUp    Boolean  @default(false)
+  botCleanedUp        Boolean   @default(false)
   /// Set when endEvent() first runs — prevents duplicate thread messages on scheduler retries
-  botEndedAt      DateTime?
+  botEndedAt          DateTime?
   /// Set when event VCs first become empty after ENDED — drives the 5-min deletion timer
-  vcsEmptiedAt    DateTime?
+  vcsEmptiedAt        DateTime?
   /// Set true once the bot has posted the "event is live" message at start time
-  livePosted      Boolean  @default(false)
+  livePosted          Boolean   @default(false)
   /// Scheduler retries of the Discord setup (thread, roster, Discord event) that didn't finish; backs off, gives up after a limit (v1.11.1).
-  setupAttempts   Int       @default(0)
-  nextSetupAt     DateTime?
+  setupAttempts       Int       @default(0)
+  nextSetupAt         DateTime?
   /// JSON: EventPoll — poll config posted to the forum thread alongside the embed
-  pollData        String?
+  pollData            String?
 
-  createdById    String
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   rsvps          EventRsvp[]
   waitlist       EventWaitlist[]
@@ -377,35 +378,35 @@ model ServerImage {
 
 /// One loot distribution session — attached to an event or standalone.
 model LootSession {
-  id           String   @id @default(cuid())
-  eventId      String?  @unique
-  guildId      String
+  id             String    @id @default(cuid())
+  eventId        String?   @unique
+  guildId        String
   /// Human-readable label for standalone sessions
-  name         String?
+  name           String?
   /// RANDOM_ROLL | DKP | SNAKE_DRAFT
-  method       String   @default("RANDOM_ROLL")
+  method         String    @default("RANDOM_ROLL")
   /// OPEN | COMPLETED
-  status       String   @default("OPEN")
+  status         String    @default("OPEN")
   /// JSON: string[] — userId order for snake draft
-  draftOrder   String   @default("[]")
+  draftOrder     String    @default("[]")
   /// JSON: [{userId, username}] — participant pool for standalone sessions
-  participants String   @default("[]")
+  participants   String    @default("[]")
   /// Number of skipped turns applied to the draft position
-  skipCount     Int      @default(0)
+  skipCount      Int       @default(0)
   /// True once the manager clicks Start Draft — locks shuffle and triggers first picker DM
-  draftStarted  Boolean  @default(false)
+  draftStarted   Boolean   @default(false)
   /// Number of snake draft rounds (1–10); draft ends when all items claimed OR rounds × players picks made
-  totalRounds   Int      @default(1)
+  totalRounds    Int       @default(1)
   /// DKP points awarded to each confirmed attendee on completion (event sessions only)
-  dkpAward   Int      @default(0)
+  dkpAward       Int       @default(0)
   /// Discord snowflake of the user who created this standalone session; null for event-linked sessions
-  ownerId    String?
+  ownerId        String?
   /// When the session was completed (v1.22.0; null for sessions completed before)
   completedAt    DateTime?
   /// When the bot closed the event's thread after the loot (all delivered, or 72 h on)
   threadClosedAt DateTime?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   items      LootItem[]
   queueItems LootDraftQueue[]
@@ -455,7 +456,7 @@ model LootAssignment {
 model LootDraftQueue {
   id        String   @id @default(cuid())
   sessionId String
-  userId    String   // Discord snowflake
+  userId    String // Discord snowflake
   itemId    String
   /// Lower value = higher priority (0 = first pick)
   priority  Int
@@ -516,35 +517,35 @@ model BotConfig {
 /// Auto-created (or updated) when a user clicks Repeat on a completed event.
 /// Surfaced only through the Templates button in the create-event form.
 model EventTemplate {
-  id          String   @id @default(cuid())
+  id          String  @id @default(cuid())
   name        String
   description String?
   imageUrl    String?
   musterPoint String?
 
   // JSON: EventRole[]   – [{name, count}]
-  roles           String @default("[]")
+  roles           String  @default("[]")
   // JSON: string[]
-  vcNames         String @default("[]")
+  vcNames         String  @default("[]")
   briefingChannel Boolean @default(false)
   // JSON: RosterSlot[]  – [{ id, name, emoji?, maxCount, required }]
-  rosterSlots     String @default("[]")
+  rosterSlots     String  @default("[]")
   // JSON: number[]      – minutes before event start, e.g. [1440, 60, 15]
-  reminderMinutes String @default("[1440,60]")
+  reminderMinutes String  @default("[1440,60]")
 
-  defaultDuration Int?
-  isActive        Boolean @default(true)
+  defaultDuration   Int?
+  isActive          Boolean   @default(true)
   /// Made or edited on the Templates page / "Save as template" (v1.41.0).
   /// Curated templates are never overwritten by Repeat or by the events made from them.
-  curated         Boolean @default(false)
+  curated           Boolean   @default(false)
   /// A briefing (BriefingContent JSON, sanitizeBriefing) copied into each new event as a draft
   briefing          String?
   briefingUpdatedAt DateTime?
   /// Stable link to the source Event.id — used as the upsert key so template
   /// identity never changes even when the event name is edited.
-  sourceEventId   String? @unique
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  sourceEventId     String?   @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   guildId     String
   guild       Guild  @relation(fields: [guildId], references: [id], onDelete: Cascade)
@@ -561,24 +562,24 @@ model EventTemplate {
 
 /// Live DKP auction for a single loot item. One auction per item at a time.
 model LootAuction {
-  id               String    @id @default(cuid())
-  itemId           String    @unique
+  id               String   @id @default(cuid())
+  itemId           String   @unique
   sessionId        String
   guildId          String
   startedById      String
-  durationSecs     Int       @default(120)
+  durationSecs     Int      @default(120)
   closesAt         DateTime
   /// OPEN | CLOSED | CANCELLED
-  status           String    @default("OPEN")
+  status           String   @default("OPEN")
   winnerId         String?
   winnerUsername   String?
   winningBid       Int?
   /// Discord message snowflake in the event thread — edited on every bid update
   discordMessageId String?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  item LootItem       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  item LootItem         @relation(fields: [itemId], references: [id], onDelete: Cascade)
   bids LootAuctionBid[]
 
   @@index([guildId, status])
@@ -603,9 +604,9 @@ model LootAuctionBid {
 
 /// One row per time an EventTemplate was used to create a new event.
 model EventTemplateUse {
-  id         String        @id @default(cuid())
+  id         String   @id @default(cuid())
   templateId String
-  usedAt     DateTime      @default(now())
+  usedAt     DateTime @default(now())
 
   template EventTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
@@ -670,23 +671,23 @@ enum ShareStatus {
 /// One row per (event, receiving guild); status tracks the invite lifecycle.
 /// @@unique enforces a guild can appear in an event exactly once regardless of source.
 model EventGuildShare {
-  id          String      @id @default(cuid())
-  eventId     String
-  guildId     String      // internal Guild.id (receiving guild — never the host)
-  sourceType  ShareSource
-  status      ShareStatus @default(PENDING)
-  invitedAt   DateTime    @default(now())
-  respondedAt DateTime?
+  id              String      @id @default(cuid())
+  eventId         String
+  guildId         String // internal Guild.id (receiving guild — never the host)
+  sourceType      ShareSource
+  status          ShareStatus @default(PENDING)
+  invitedAt       DateTime    @default(now())
+  respondedAt     DateTime?
   /// Discord user id of whoever accepted or declined (null for automatic posts).
-  respondedBy String?
+  respondedBy     String?
   /// Posted straight away because the receiving ally posts this host's events automatically.
-  autoAccepted Boolean    @default(false)
+  autoAccepted    Boolean     @default(false)
   /// The Accept / Decline message in the receiver's ally notices channel, so it can be edited.
   noticeChannelId String?
   noticeMessageId String?
   /// Scheduler retries of posting an accepted share in the receiving server; backs off, gives up after a limit (v1.11.1).
-  setupAttempts Int       @default(0)
-  nextSetupAt   DateTime?
+  setupAttempts   Int         @default(0)
+  nextSetupAt     DateTime?
 
   event         Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
   guild         Guild               @relation(fields: [guildId], references: [id], onDelete: Cascade)
@@ -817,7 +818,7 @@ enum TradeStatus {
 /// One inventory slot per member per item per location. Unique on (guildId, userId, itemType, externalItemId, location).
 /// When forSale is true the entry is visible on the cross-guild marketplace.
 model InventoryEntry {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   guildId        String
   /// Discord user snowflake
   userId         String
@@ -841,9 +842,9 @@ model InventoryEntry {
   location       String?
   /// False when the member has left the guild. Entries are preserved but
   /// hidden from search results and /whohas. Reset to true on rejoin.
-  memberActive   Boolean  @default(true)
+  memberActive   Boolean   @default(true)
   /// Whether this entry is publicly listed on the marketplace
-  forSale        Boolean  @default(false)
+  forSale        Boolean   @default(false)
   /// Quantity available for sale; null means all of quantity
   quantityListed Float?
   /// Asking price in whole aUEC; null when priceNote is used instead
@@ -854,10 +855,10 @@ model InventoryEntry {
   /// Null until first listed. Cleared when unlisted. Soft-expiry check uses this field.
   listedAt       DateTime?
 
-  trades         Trade[]
+  trades Trade[]
 
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([guildId, itemType, externalItemId])
   @@index([guildId, userId])
@@ -871,7 +872,7 @@ model InventoryEntry {
 /// A buyer's request to purchase a marketplace listing.
 /// listingSnapshot captures the listing state at request time for history.
 model Trade {
-  id                String      @id @default(cuid())
+  id                String         @id @default(cuid())
   inventoryEntryId  String
   inventoryEntry    InventoryEntry @relation(fields: [inventoryEntryId], references: [id], onDelete: Cascade)
   /// Denormalised snapshot of the listing at the moment the trade was requested
@@ -882,11 +883,11 @@ model Trade {
   quantityRequested Float
   /// Optional message from the buyer to the seller
   note              String?
-  status            TradeStatus @default(PENDING)
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
+  status            TradeStatus    @default(PENDING)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
 
-  messages  TradeMessage[]
+  messages TradeMessage[]
 
   @@index([inventoryEntryId, status])
   @@index([buyerId])
@@ -894,13 +895,13 @@ model Trade {
 
 /// A message sent between buyer and seller during trade negotiation.
 model TradeMessage {
-  id              String   @id @default(cuid())
-  tradeId         String
-  trade           Trade    @relation(fields: [tradeId], references: [id], onDelete: Cascade)
-  senderId        String
-  senderUsername  String
-  body            String   @db.Text
-  createdAt       DateTime @default(now())
+  id             String   @id @default(cuid())
+  tradeId        String
+  trade          Trade    @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  senderId       String
+  senderUsername String
+  body           String   @db.Text
+  createdAt      DateTime @default(now())
 
   @@index([tradeId, createdAt])
 }
@@ -921,19 +922,25 @@ model TradeMessageRead {
 /// Per-user opt-out toggles for Discord DM notifications.
 /// All fields default true (opt-out model); a row is created on first PUT.
 model UserNotificationPrefs {
-  userId           String  @id
+  userId               String  @id
   /// DM when someone requests a trade on your listing (you're the seller)
-  dmTradeRequest   Boolean @default(true)
+  dmTradeRequest       Boolean @default(true)
   /// DM when your trade request is accepted or declined (you're the buyer)
-  dmTradeStatus    Boolean @default(true)
+  dmTradeStatus        Boolean @default(true)
   /// DM when the other party cancels a trade
-  dmTradeCancelled Boolean @default(true)
+  dmTradeCancelled     Boolean @default(true)
   /// DM when you receive a new message in a negotiation
-  dmTradeMessage   Boolean @default(true)
+  dmTradeMessage       Boolean @default(true)
   /// DM 15 minutes before an event you've RSVP'd to
-  dmEventReminder  Boolean @default(true)
+  dmEventReminder      Boolean @default(true)
   /// DM when a loot session you participated in completes
-  dmLootComplete   Boolean @default(true)
+  dmLootComplete       Boolean @default(true)
+  /// Desktop overlay (v1.66.0): banner 15 minutes before an event you said yes to
+  overlayEventStarting Boolean @default(true)
+  /// Desktop overlay: banner when someone requests a trade on your listing
+  overlayTradeRequest  Boolean @default(false)
+  /// Desktop overlay: banner when a loot session opens for an event you attended
+  overlayLootOpen      Boolean @default(false)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -1083,37 +1090,37 @@ model RequestLog {
 // ── Tournament Bracket Module ─────────────────────────────────────────────────
 
 model Tournament {
-  id                 String    @id @default(cuid())
-  guildId            String
-  name               String
-  description        String?
+  id                    String    @id @default(cuid())
+  guildId               String
+  name                  String
+  description           String?
   /// "SINGLE_ELIM" | "DOUBLE_ELIM"
-  format             String    @default("SINGLE_ELIM")
+  format                String    @default("SINGLE_ELIM")
   /// "INDIVIDUAL" | "TEAM"
-  participantMode    String    @default("INDIVIDUAL")
+  participantMode       String    @default("INDIVIDUAL")
   /// Any integer 4–64; the bracket generator pads to the next power-of-2 with BYE slots.
   /// 0 when openRoster=true — overwritten with nextPow2(participants) at tournament start.
-  size               Int       @default(8)
+  size                  Int       @default(8)
   /// When true, registration has no participant cap; bracket size is derived at start time.
-  openRoster         Boolean   @default(false)
+  openRoster            Boolean   @default(false)
   /// "DRAFT" | "REGISTRATION" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED"
-  status             String    @default("DRAFT")
+  status                String    @default("DRAFT")
   /// "RANDOM" | "DKP" | "ACTIVITY" | "ELO_RANK" | "MANUAL"
-  seedingMode        String    @default("RANDOM")
+  seedingMode           String    @default("RANDOM")
   /// Discord forum channel snowflake for the tournament thread
-  channelId          String?
+  channelId             String?
   /// Discord forum thread snowflake
-  threadId           String?
+  threadId              String?
   /// Snowflake of the pinned bracket image message in the thread
-  bracketMessageId        String?
+  bracketMessageId      String?
   /// Snowflake of the live registration roster embed posted when registration opens
-  registrationMessageId   String?
-  registrationEndsAt DateTime?
-  startedAt          DateTime?
-  completedAt        DateTime?
-  createdById        String
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  registrationMessageId String?
+  registrationEndsAt    DateTime?
+  startedAt             DateTime?
+  completedAt           DateTime?
+  createdById           String
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   participants TournamentParticipant[]
   matches      TournamentMatch[]
@@ -1159,41 +1166,41 @@ model TournamentTeamMember {
 }
 
 model TournamentMatch {
-  id               String    @id @default(cuid())
-  tournamentId     String
-  tournament       Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-  round            Int
-  position         Int
+  id                    String                 @id @default(cuid())
+  tournamentId          String
+  tournament            Tournament             @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  round                 Int
+  position              Int
   /// "WINNERS" | "LOSERS" | "GRAND_FINALS"
-  bracketSide      String    @default("WINNERS")
-  participantAId   String?
-  participantBId   String?
-  participantA     TournamentParticipant? @relation("MatchParticipantA", fields: [participantAId], references: [id])
-  participantB     TournamentParticipant? @relation("MatchParticipantB", fields: [participantBId], references: [id])
-  winnerId         String?
-  winner           TournamentParticipant? @relation("MatchWinner", fields: [winnerId], references: [id])
-  scoreA           Int?
-  scoreB           Int?
+  bracketSide           String                 @default("WINNERS")
+  participantAId        String?
+  participantBId        String?
+  participantA          TournamentParticipant? @relation("MatchParticipantA", fields: [participantAId], references: [id])
+  participantB          TournamentParticipant? @relation("MatchParticipantB", fields: [participantBId], references: [id])
+  winnerId              String?
+  winner                TournamentParticipant? @relation("MatchWinner", fields: [winnerId], references: [id])
+  scoreA                Int?
+  scoreB                Int?
   /// "PENDING" | "SCHEDULED" | "READY_CHECK" | "IN_PROGRESS" | "AWAITING_RESULT" | "COMPLETED" | "BYE" | "NO_SHOW"
-  status           String    @default("PENDING")
+  status                String                 @default("PENDING")
   /// cuid of the TournamentMatch where winner advances
-  nextMatchId      String?
+  nextMatchId           String?
   /// cuid of the match for the loser to advance to (3rd-place match in single-elim; losers bracket in double-elim)
-  nextLoserMatchId String?
-  scheduledAt      DateTime?
-  readyA           Boolean   @default(false)
-  readyB           Boolean   @default(false)
-  checkedInA       Boolean   @default(false)
-  checkedInB       Boolean   @default(false)
+  nextLoserMatchId      String?
+  scheduledAt           DateTime?
+  readyA                Boolean                @default(false)
+  readyB                Boolean                @default(false)
+  checkedInA            Boolean                @default(false)
+  checkedInB            Boolean                @default(false)
   /// true when the result was recorded as a forfeit — skips ELO update and win/loss tallies
-  forfeit               Boolean   @default(false)
+  forfeit               Boolean                @default(false)
   /// idempotency guard — prevents double Discord post
   resultPostedAt        DateTime?
   /// Discord message ID of the match-card announcement (for editing when schedule changes)
   announcementMessageId String?
   /// Set when the 2-hour no-show escalation has fired — prevents repeated escalation messages
   noShowEscalatedAt     DateTime?
-  createdAt             DateTime  @default(now())
+  createdAt             DateTime               @default(now())
 
   @@index([tournamentId, round])
   @@index([scheduledAt, status])
@@ -1304,13 +1311,13 @@ model TournamentRatingHistory {
 /// It is never returned in list API responses, preserving anonymity.
 model MemberPin {
   id           String   @id @default(cuid())
-  guildId      String   // FK to Guild.id (internal)
-  userId       String   // FK to User.id — ownership only, never exposed publicly
-  lat          Float    // municipality-level latitude (snapped to city center)
-  lng          Float    // municipality-level longitude (snapped to city center)
-  municipality String   // "Austin, Texas, United States"
-  displayName  String?  // null = anonymous; populated = opted-in Discord display name
-  timezone     String?  // IANA timezone, e.g. "America/Chicago" — looked up at pin-save time
+  guildId      String // FK to Guild.id (internal)
+  userId       String // FK to User.id — ownership only, never exposed publicly
+  lat          Float // municipality-level latitude (snapped to city center)
+  lng          Float // municipality-level longitude (snapped to city center)
+  municipality String // "Austin, Texas, United States"
+  displayName  String? // null = anonymous; populated = opted-in Discord display name
+  timezone     String? // IANA timezone, e.g. "America/Chicago" — looked up at pin-save time
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -1425,26 +1432,26 @@ model AdminLog {
 
 /// Platform-wide admin settings (one row, id 1).
 model AdminConfig {
-  id               Int       @id @default(1)
+  id             Int       @id @default(1)
   /// Admin Discord feed: where alerts and the digest go
-  feedGuildId      String?
-  feedChannelId    String?
+  feedGuildId    String?
+  feedChannelId  String?
   /// Post new kinds of errors as they happen (rate-limited)
-  alertsEnabled    Boolean   @default(true)
+  alertsEnabled  Boolean   @default(true)
   /// Post a daily summary
-  digestEnabled    Boolean   @default(true)
+  digestEnabled  Boolean   @default(true)
   /// Local hour (0–23) of the daily digest, in digestTimezone
-  digestHour       Int       @default(8)
-  digestTimezone   String    @default("America/Chicago")
+  digestHour     Int       @default(8)
+  digestTimezone String    @default("America/Chicago")
   /// JSON ModuleSetting[]: modules hidden for every server (v1.28.0; @dem/shared modules.ts)
-  hiddenModules    String    @default("[]")
+  hiddenModules  String    @default("[]")
   /// AI assistant switched off for every server (v1.56.0); each server's own switch is kept
-  aiDisabled       Boolean   @default(false)
-  aiDisabledAt     DateTime?
+  aiDisabled     Boolean   @default(false)
+  aiDisabledAt   DateTime?
   /// Bot-managed cursors
-  lastDigestDate   String?
-  alertCursor      Int       @default(0)
-  updatedAt        DateTime  @updatedAt
+  lastDigestDate String?
+  alertCursor    Int       @default(0)
+  updatedAt      DateTime  @updatedAt
 }
 
 /// "I'm alive" from each long-running process, every minute.
@@ -1462,7 +1469,7 @@ model ServiceHeartbeat {
 
 /// A job a member posted ("Need a hauler, 60k aUEC"). Rules: packages/shared/src/jobs.ts.
 model Job {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   /// Discord server it was posted from
   guildId    String
   posterId   String
@@ -1477,17 +1484,17 @@ model Job {
   /// Free text ("Tonight 8 PM", "Any time")
   whenText   String?
   /// Crew wanted
-  slots      Int      @default(1)
+  slots      Int       @default(1)
   /// SERVER | ALLIES | GLOBAL (every ASOP server)
-  visibility String   @default("SERVER")
+  visibility String    @default("SERVER")
   /// OPEN | DONE | CANCELLED | EXPIRED
-  status     String   @default("OPEN")
+  status     String    @default("OPEN")
   expiresAt  DateTime
   closedAt   DateTime?
   /// JSON: { channelId, messageId }[]: the job's posts in Discord jobs channels (bot-managed)
-  messages   String   @default("[]")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  messages   String    @default("[]")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
   crew JobCrew[]
 
@@ -1709,4 +1716,102 @@ model DownloadClick {
   count  Int    @default(0)
 
   @@id([item, day, source])
+}
+
+// ── Desktop link (v1.66.0) ────────────────────────────────────────────────────
+
+/// A desktop app (Smart Citizen) signed in as a person. Only the SHA-256 of the
+/// token is stored; the token itself is shown to the app once. Works only on
+/// /api/desktop routes (lib/desktopAuth.ts), never on cookie or admin routes.
+model DesktopToken {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  /// JSON: DesktopScope[]
+  scopes     String    @default("[]")
+  label      String
+  appVersion String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// A sign-in code a desktop app is showing, waiting for its person to approve it
+/// on the website (device-code sign-in). Kept until it expires.
+model DeviceAuthRequest {
+  id               String   @id @default(cuid())
+  deviceCodeHash   String   @unique
+  /// "ABCD-EFGH", what the person types or follows a link with
+  userCode         String   @unique
+  label            String
+  appVersion       String?
+  /// PENDING | APPROVED | DENIED | USED
+  status           String   @default("PENDING")
+  /// User.id of who approved or denied it
+  approvedByUserId String?
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+/// A person's owned blueprint as their desktop app last reported it. One row
+/// per person per blueprint name; the newest change wins (desktop.ts,
+/// blueprintChangeWins). Self-reported: nothing in ASOP trusts it.
+model OwnedBlueprint {
+  discordId     String
+  /// blueprintNameKey() of the English name
+  nameKey       String
+  displayName   String
+  /// scdata.blueprints uuid, when the name matched; null until it does
+  blueprintUuid String?
+  owned         Boolean
+  /// When the change happened in the app or the game (UTC)
+  changedAt     DateTime
+  /// MANUAL | LOG | IMPORT
+  source        String
+  /// LIVE | HOTFIX
+  channel       String
+  gameBuild     String?
+  /// DesktopToken.id that sent it
+  deviceId      String?
+  updatedAt     DateTime @updatedAt
+
+  @@id([discordId, nameKey])
+  @@index([blueprintUuid])
+}
+
+/// Discord servers a person hides their owned blueprints from (like FleetOwner.hiddenGuildIds).
+model BlueprintSharing {
+  discordId      String   @id
+  /// JSON list of Discord server ids
+  hiddenGuildIds String   @default("[]")
+  updatedAt      DateTime @updatedAt
+}
+
+/// Receipt of one blueprint upload, so a retried upload gets the same answer and writes nothing.
+model BlueprintSyncBatch {
+  discordId  String
+  batchId    String
+  receivedAt DateTime @default(now())
+  /// JSON BlueprintSyncResult
+  response   String
+
+  @@id([discordId, batchId])
+  @@index([receivedAt])
+}
+
+/// An overlay alert the person dismissed, so no other device shows it again.
+model OverlayAlertAck {
+  discordId String
+  alertId   String
+  ackedAt   DateTime @default(now())
+  deviceId  String?
+
+  @@id([discordId, alertId])
+  @@index([ackedAt])
 }

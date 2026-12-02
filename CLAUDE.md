@@ -351,6 +351,9 @@ One file per feature, by section (imported, so they load with this file).
 ### AI assistant
 - AI assistant (v1.56.0): @docs/features/assistant/assistant.md
 
+### Desktop apps
+- Desktop link (v1.66.0): @docs/features/desktop/desktop-link.md
+
 ### Admin
 - Uploaded images (v1.40.0): @docs/features/admin/uploaded-images.md
 - Download counts (v1.59.0): @docs/features/admin/download-counts.md

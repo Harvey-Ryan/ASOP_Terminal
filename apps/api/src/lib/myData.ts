@@ -74,6 +74,10 @@ export async function exportMyData(userId: string) {
     aiUsage,
     aiFlags,
     aiNotice,
+    desktopDevices,
+    ownedBlueprints,
+    blueprintSharing,
+    overlayAcks,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
@@ -242,6 +246,19 @@ export async function exportMyData(userId: string) {
       select: { guildId: true, question: true, reason: true, createdAt: true },
     }),
     prisma.aiNoticeSeen.findUnique({ where: { discordId: d } }),
+    // Desktop link (v1.66.0): devices without their token, synced blueprints, sharing, dismissed alerts.
+    prisma.desktopToken.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+      select: { label: true, appVersion: true, scopes: true, createdAt: true, lastUsedAt: true, revokedAt: true },
+    }),
+    prisma.ownedBlueprint.findMany({
+      where: { discordId: d },
+      orderBy: { nameKey: 'asc' },
+      select: { displayName: true, blueprintUuid: true, owned: true, changedAt: true, source: true, channel: true },
+    }),
+    prisma.blueprintSharing.findUnique({ where: { discordId: d } }),
+    prisma.overlayAlertAck.findMany({ where: { discordId: d }, select: { alertId: true, ackedAt: true } }),
   ]);
 
   // Trades on their listings, with the whole conversation (it's theirs too).
@@ -349,6 +366,13 @@ export async function exportMyData(userId: string) {
       updatedAt: b.updatedAt,
     })),
     problemsLogged: { errors, websiteRequestsLogged: requests },
+    desktopApps: {
+      about: 'Desktop apps signed in to ASOP as you (their sign-in keys are never shown), and what they sent.',
+      devices: desktopDevices,
+      ownedBlueprints,
+      blueprintsHiddenFromServers: JSON.parse(blueprintSharing?.hiddenGuildIds ?? '[]') as string[],
+      overlayAlertsDismissed: overlayAcks,
+    },
   };
 }
 
@@ -469,6 +493,13 @@ export async function deleteMyData(userId: string): Promise<DeleteResult> {
       // ── Fleet, tournaments, jobs ──
       await tx.fleetOwner.deleteMany({ where: { discordId: d } }); // its ships go with it
       await tx.wikeloProgress.deleteMany({ where: { discordId: d } });
+      // Desktop link (v1.66.0): devices signed out and forgotten, synced data gone.
+      await tx.desktopToken.deleteMany({ where: { userId } });
+      await tx.deviceAuthRequest.deleteMany({ where: { approvedByUserId: userId } });
+      await tx.ownedBlueprint.deleteMany({ where: { discordId: d } });
+      await tx.blueprintSharing.deleteMany({ where: { discordId: d } });
+      await tx.blueprintSyncBatch.deleteMany({ where: { discordId: d } });
+      await tx.overlayAlertAck.deleteMany({ where: { discordId: d } });
       // AI assistant (v1.56.0): their counts, flagged questions and notice go.
       await tx.aiUsage.deleteMany({ where: { discordId: d } });
       await tx.aiFlag.deleteMany({ where: { discordId: d } });
