@@ -23,6 +23,12 @@ import { newDesktopSecret, requireDesktopToken, sha256 } from '../../lib/desktop
 import { rateLimitKey } from '../app.js';
 import { desktopBlueprintsRouter } from './desktopBlueprints.js';
 import { desktopAlertsRouter } from './desktopAlerts.js';
+import {
+  DESKTOP_APPS,
+  DESKTOP_APP_CHANNELS,
+  desktopAppFeed,
+  type DesktopAppChannel,
+} from '../../lib/desktopAppFeed.js';
 
 export const desktopRouter = Router();
 
@@ -169,6 +175,24 @@ desktopRouter.get('/me', requireDesktopToken(), (req: Request, res: Response) =>
 desktopRouter.post('/sign-out', requireDesktopToken(), async (req: Request, res: Response) => {
   await prisma.desktopToken.update({ where: { id: req.desktop!.tokenId }, data: { revokedAt: new Date() } });
   res.json({ success: true } satisfies ApiResponse);
+});
+
+// ── GET /api/desktop/app/latest?app=asop-overlay&channel=stable ──────────────
+// Public: the signed update manifest of the newest published release
+// (lib/desktopAppFeed.ts), or { release: null }. The app checks the signature.
+
+desktopRouter.get('/app/latest', async (req: Request, res: Response) => {
+  const app = typeof req.query['app'] === 'string' ? req.query['app'] : '';
+  const channel = (typeof req.query['channel'] === 'string' ? req.query['channel'] : 'stable') as DesktopAppChannel;
+  if (!Object.hasOwn(DESKTOP_APPS, app)) return fail(res, 404, 'Unknown app');
+  if (!DESKTOP_APP_CHANNELS.includes(channel)) return fail(res, 400, 'Unknown channel');
+  try {
+    const answer = await desktopAppFeed(app, channel);
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json(answer);
+  } catch {
+    fail(res, 503, 'Update feed unavailable, try again later');
+  }
 });
 
 desktopRouter.use(desktopBlueprintsRouter);
