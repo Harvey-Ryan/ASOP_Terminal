@@ -74,8 +74,10 @@ function standInSession(userId: string): Request['session'] {
   return s as unknown as Request['session'];
 }
 
-const deny = (res: Response, status: number, error: string) =>
-  res.status(status).json({ success: false, error } satisfies ApiResponse);
+const deny = (res: Response, status: number, error: string, code?: string) =>
+  res
+    .status(status)
+    .json({ success: false, error, ...(code ? { code } : {}) } satisfies ApiResponse & { code?: string });
 
 /**
  * Accepts only a valid, unrevoked, recently used desktop token that carries
@@ -99,7 +101,8 @@ export function requireDesktopToken(...scopes: DesktopScope[]) {
     }
     const granted = parseScopes(row.scopes);
     if (!scopes.every((s) => granted.includes(s))) {
-      deny(res, 403, "This device isn't allowed to do that");
+      // `code` lets the app tell "sign in again for the new permission" (v1.68.0) from a refusal.
+      deny(res, 403, "This device isn't allowed to do that. Sign in again from the app to allow it.", 'missing_scope');
       return;
     }
     if (now - row.lastUsedAt.getTime() > DESKTOP_TOKEN_TOUCH_MS) {

@@ -1,7 +1,7 @@
 // Desktop link (v1.66.0): overlay alerts, under /api/desktop (token sign-in).
 // GET /alerts lists what to show now; POST /alerts/ack dismisses one on every
 // device; GET /alerts/stream says "fetch again" when a loot session changes in
-// one of the person's servers. Time-based alerts (an event starting) come from
+// one of the person's servers, or (v1.68.0) an event or sign-up there. Time-based alerts (an event starting) come from
 // the app's regular fetch (every 60 s), not the stream.
 
 import { Router, type Request, type Response } from 'express';
@@ -19,8 +19,12 @@ const STREAM_MAX_MS = 30 * 60_000;
 
 desktopAlertsRouter.get('/alerts', requireDesktopToken('alerts:read'), async (req: Request, res: Response) => {
   const d = req.desktop!;
-  const alerts = await overlayAlertsFor(d.userId, d.discordId);
-  res.json({ success: true, data: alerts } satisfies ApiResponse<OverlayAlertDto[]>);
+  const now = new Date();
+  const alerts = await overlayAlertsFor(d.userId, d.discordId, now);
+  // serverNow (v1.68.0): ASOP's clock, so the app can correct a PC clock that's off.
+  res.json({ success: true, data: alerts, serverNow: now.toISOString() } satisfies ApiResponse<OverlayAlertDto[]> & {
+    serverNow: string;
+  });
 });
 
 desktopAlertsRouter.post('/alerts/ack', requireDesktopToken('alerts:read'), async (req: Request, res: Response) => {
@@ -62,7 +66,8 @@ desktopAlertsRouter.get('/alerts/stream', requireDesktopToken('alerts:read'), as
   };
   // A notice only says "something changed"; the app fetches /alerts, which checks everything again.
   const unsubscribe = subscribe(
-    guildIds.map((g) => `loot-guild:${g}`),
+    // events-guild (v1.68.0): the Events tab refetches too.
+    guildIds.flatMap((g) => [`loot-guild:${g}`, `events-guild:${g}`]),
     () => {
       if (!closed) res.write('data: {"refetch":true}\n\n');
     },

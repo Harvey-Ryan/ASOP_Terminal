@@ -5,7 +5,14 @@
 // ── Sign-in (device code) ─────────────────────────────────────────────────────
 
 /** What a desktop token may do. A token never reaches cookie or admin routes. */
-export const DESKTOP_SCOPES = ['blueprints:read', 'blueprints:write', 'alerts:read'] as const;
+export const DESKTOP_SCOPES = [
+  'blueprints:read',
+  'blueprints:write',
+  'alerts:read',
+  // v1.68.0: the overlay's Events tab (list, then sign up / maybe / leave / waitlist).
+  'events:read',
+  'events:write',
+] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 
 /** How long a sign-in code shown in the app stays valid. */
@@ -276,3 +283,163 @@ export const OVERLAY_PREF_FOR: Record<
   'trade.request': 'overlayTradeRequest',
   'loot.open': 'overlayLootOpen',
 };
+
+// ── Overlay events (v1.68.0) ──────────────────────────────────────────────────
+// The overlay's Events tab and its "event starting" banner share one idea of
+// where an event is in its life (eventPhase), so the two can never disagree.
+// `status` alone can't say it: events turn ACTIVE as soon as their Discord
+// setup is done, often days before they start.
+
+export const EVENT_PHASES = ['upcoming', 'soon', 'live', 'ended', 'cancelled'] as const;
+export type EventPhase = (typeof EVENT_PHASES)[number];
+
+/** A started event with no end time that nothing ended is treated as over after this (the bot's own safety net). */
+export const EVENT_STALE_LIVE_MS = 24 * 60 * 60_000;
+/** An ended event stays on the Events tab this long, marked Ended. */
+export const EVENT_ENDED_KEEP_MS = 60 * 60_000;
+/** How far ahead the Events tab looks by default, and at most. */
+export const DESKTOP_EVENTS_DEFAULT_DAYS = 7;
+export const DESKTOP_EVENTS_MAX_DAYS = 14;
+/** How far back the list reaches (a live event, or an ended one still kept). */
+export const DESKTOP_EVENTS_PAST_MS = EVENT_STALE_LIVE_MS + EVENT_ENDED_KEEP_MS;
+/** Most events in one answer. */
+export const DESKTOP_EVENTS_MAX = 30;
+
+export interface EventTimes {
+  startTime: Date | string;
+  endTime?: Date | string | null;
+  /** PENDING | ACTIVE | ENDED | COMPLETED | CANCELLED */
+  status: string;
+  /** When the bot ended it (Event.botEndedAt), for events with no end time. */
+  endedAt?: Date | string | null;
+}
+
+const ms = (v: Date | string | number): number => (typeof v === 'number' ? v : new Date(v).getTime());
+
+/** Where an event is in its life at `now`. */
+export function eventPhase(e: EventTimes, now: Date | number): EventPhase {
+  const t = ms(now);
+  const start = ms(e.startTime);
+  if (e.status === 'CANCELLED') return 'cancelled';
+  if (e.status === 'ENDED' || e.status === 'COMPLETED') return 'ended';
+  if (e.endTime && t >= ms(e.endTime)) return 'ended';
+  if (t >= start) return !e.endTime && t - start >= EVENT_STALE_LIVE_MS ? 'ended' : 'live';
+  return start - t <= EVENT_ALERT_LEAD_MS ? 'soon' : 'upcoming';
+}
+
+/** When an ended event ended: its end time, else when the bot ended it, else the stale cut-off. */
+export function eventEndedAt(e: EventTimes): number {
+  if (e.endTime) return ms(e.endTime);
+  if (e.endedAt) return ms(e.endedAt);
+  return ms(e.startTime) + EVENT_STALE_LIVE_MS;
+}
+
+/** Whether the "event starting" banner is due now (the person said yes; checked by the caller). */
+export function eventAlertDue(e: EventTimes, now: Date | number): boolean {
+  const p = eventPhase(e, now);
+  return (p === 'soon' || p === 'live') && ms(now) < ms(e.startTime) + EVENT_ALERT_AFTER_MS;
+}
+
+/** When the banner for this event stops being shown. */
+export function eventAlertExpiresAt(e: EventTimes): number {
+  return ms(e.startTime) + EVENT_ALERT_AFTER_MS;
+}
+
+/**
+ * Whether the Events tab lists an event at `now`: everything not over; an
+ * ended one for EVENT_ENDED_KEEP_MS; a cancelled one only for people who were
+ * signed up, until shortly after its start, so they see it was called off.
+ */
+export function keepOnOverlay(e: EventTimes, now: Date | number, signedUp: boolean): boolean {
+  const p = eventPhase(e, now);
+  if (p === 'ended') return ms(now) - eventEndedAt(e) < EVENT_ENDED_KEEP_MS;
+  if (p === 'cancelled') return signedUp && ms(now) < ms(e.startTime) + EVENT_ALERT_AFTER_MS;
+  return true;
+}
+
+/** The days a request asked for, within limits. */
+export function desktopEventDays(raw: unknown): number {
+  const n = typeof raw === 'string' && /^\d{1,3}$/.test(raw) ? Number(raw) : DESKTOP_EVENTS_DEFAULT_DAYS;
+  return Math.min(Math.max(n, 1), DESKTOP_EVENTS_MAX_DAYS);
+}
+
+export type MyEventStatus = 'yes' | 'maybe' | 'none';
+
+export interface DesktopEventRoleDto {
+  /** What sign-up and waitlist requests send */
+  key: string;
+  name: string;
+  count: number;
+  taken: number;
+  waiting: number;
+  /** false when the role is only for members of another server */
+  forMe: boolean;
+}
+
+export interface DesktopEventDto {
+  id: string;
+  name: string;
+  /** The server that runs it */
+  hostGuildId: string;
+  hostName: string;
+  /** Short server label (ally tag, else name) */
+  hostTag: string;
+  /** The server it's seen in: the one sign-ups from the overlay go through */
+  guildId: string;
+  startTime: string;
+  endTime: string | null;
+  phase: EventPhase;
+  /** Same as the banner's id part: changes when the start moves 2 min or more */
+  startVersion: string;
+  musterPoint: string | null;
+  /** The briefing's objective, once published */
+  briefingSummary: string | null;
+  vcNames: string[];
+  /** The Discord thread in the server it's seen in */
+  threadUrl: string | null;
+  webUrl: string;
+  briefingUrl: string | null;
+  yes: number;
+  maybe: number;
+  /** All role slots added up; null when the event has no roles */
+  slots: number | null;
+  roles: DesktopEventRoleDto[];
+  mine: {
+    status: MyEventStatus;
+    /** Role key, null = Unassigned (or not signed up) */
+    role: string | null;
+    roleName: string | null;
+    waitlistRole: string | null;
+    waitlistRoleName: string | null;
+    /** 1 = next in line */
+    waitlistPlace: number | null;
+  };
+  /** Whether the overlay may change this person's sign-up (the website's rule for that server) */
+  canChange: boolean;
+}
+
+export interface DesktopEventsDto {
+  /** ASOP's clock, so the app can correct a PC clock that's off */
+  serverNow: string;
+  events: DesktopEventDto[];
+  /** Events left out because the list was full */
+  more: number;
+  /** The person's ASOP servers whose events they can't see (no viewer role there) */
+  hiddenServers: number;
+  /** Discord wouldn't list the person's servers, so only their own sign-ups are shown */
+  serversUnavailable: boolean;
+}
+
+/** Signed up first (by start), then the rest (by start), then cut to `max`. */
+export function sortOverlayEvents<
+  T extends { startTime: string; id: string; mine: { status: MyEventStatus; waitlistRole: string | null } },
+>(events: readonly T[], max = DESKTOP_EVENTS_MAX): { events: T[]; more: number } {
+  const signed = (e: T) => e.mine.status !== 'none' || e.mine.waitlistRole !== null;
+  const sorted = [...events].sort(
+    (a, b) =>
+      Number(signed(b)) - Number(signed(a)) ||
+      ms(a.startTime) - ms(b.startTime) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return { events: sorted.slice(0, max), more: Math.max(0, sorted.length - max) };
+}

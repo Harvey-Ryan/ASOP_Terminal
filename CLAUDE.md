@@ -353,6 +353,7 @@ One file per feature, by section (imported, so they load with this file).
 
 ### Desktop apps
 - Desktop link (v1.66.0): @docs/features/desktop/desktop-link.md
+- Overlay Events tab (v1.68.0): @docs/features/desktop/overlay-events.md
 
 ### Admin
 - Uploaded images (v1.40.0): @docs/features/admin/uploaded-images.md

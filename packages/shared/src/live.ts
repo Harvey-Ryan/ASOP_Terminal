@@ -25,6 +25,8 @@ export interface LiveLookups {
   lootAuctionSession(auctionId: string): Promise<string | null>;
   /** Auction (DKP auction) id → its Discord server id */
   auctionGuild(auctionId: string): Promise<string | null>;
+  /** Event id → its host's Discord server id */
+  eventGuild(eventId: string): Promise<string | null>;
 }
 
 interface LiveModelSpec {
@@ -62,6 +64,17 @@ export const LIVE_MODELS: Record<string, LiveModelSpec> = {
   },
   Trade: { keys: ['id'], topics: async (r) => [t('trade', r.id)] },
   TradeMessage: { keys: ['tradeId'], topics: async (r) => [t('trade', r.tradeId)] },
+  // The desktop overlay's Events tab (v1.68.0): "events in this host server changed".
+  // Only the desktop stream listens; browsers can't ask for it (isLiveTopic).
+  Event: { keys: ['guildId'], topics: async (r) => [t('events-guild', r.guildId)] },
+  EventRsvp: {
+    keys: ['eventId'],
+    topics: async (r, look) => [t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string)))],
+  },
+  EventWaitlist: {
+    keys: ['eventId'],
+    topics: async (r, look) => [t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string)))],
+  },
 };
 
 /** Topics a browser may ask for. Server-wide ones are checked against the person's servers. */
@@ -247,6 +260,7 @@ export function installLiveUpdates(
         itemSession: findUniqueField('LootItem', 'sessionId'),
         lootAuctionSession: findUniqueField('LootAuction', 'sessionId'),
         auctionGuild: findUniqueField('Auction', 'guildId'),
+        eventGuild: findUniqueField('Event', 'guildId'),
       },
       queue,
       onError,

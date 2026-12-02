@@ -9,8 +9,9 @@
   used) and gets one bearer token (`asopd_…`). Rules and DTOs:
   `packages/shared/src/desktop.ts`.
 - Tokens: only the SHA-256 is stored (`DesktopToken.tokenHash`); scopes
-  `blueprints:read`, `blueprints:write`, `alerts:read`; 90 days idle and
-  it stops working; at most `MAX_DESKTOP_DEVICES` per person (the oldest is
+  `blueprints:read`, `blueprints:write`, `alerts:read` (and the events
+  scopes since v1.68.0, see overlay-events.md); 90 days idle and it stops
+  working; at most `MAX_DESKTOP_DEVICES` per person (the oldest is
   signed out). People see and sign out their apps on the same page.
 - `/api/desktop` is mounted before the session middleware (`server/app.ts`),
   so a token request never gets or reads a cookie, and a token works nowhere

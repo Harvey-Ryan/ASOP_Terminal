@@ -460,7 +460,8 @@ async function withServerTags(dto: EventDto): Promise<EventDto> {
   return { ...dto, serverTags };
 }
 
-eventsRouter.put('/:guildId/events/:eventId/rsvp', requireAuth, async (req, res) => {
+/** Shared with the desktop app's Events tab (routes/desktopEvents.ts, v1.68.0). */
+export const putRsvp: RequestHandler = async (req, res) => {
   const ctx = await signupContext(req, res);
   if (!ctx) return;
   const { guildId, eventId, dbUser, displayName } = ctx;
@@ -509,11 +510,13 @@ eventsRouter.put('/:guildId/events/:eventId/rsvp', requireAuth, async (req, res)
   triggerBot(`/trigger/rsvp/${eventId}`);
 
   res.json({ success: true, data: await eventDto(eventId) } satisfies ApiResponse<EventDto>);
-});
+};
+eventsRouter.put('/:guildId/events/:eventId/rsvp', requireAuth, putRsvp);
 
 // ── DELETE /api/guilds/:guildId/events/:eventId/rsvp ─────────────────────────
 
-eventsRouter.delete('/:guildId/events/:eventId/rsvp', requireAuth, async (req, res) => {
+/** Shared with the desktop app's Events tab (routes/desktopEvents.ts, v1.68.0). */
+export const deleteRsvp: RequestHandler = async (req, res) => {
   const { guildId, eventId } = req.params as { guildId: string; eventId: string };
 
   if (!(await assertEventViewer(req, guildId))) {
@@ -555,14 +558,16 @@ eventsRouter.delete('/:guildId/events/:eventId/rsvp', requireAuth, async (req, r
     include: { rsvps: true, waitlist: WAITLIST_ORDER, comments: COMMENT_ORDER },
   });
   res.json({ success: true, data: toDto(updated) } satisfies ApiResponse<EventDto>);
-});
+};
+eventsRouter.delete('/:guildId/events/:eventId/rsvp', requireAuth, deleteRsvp);
 
 // ── PUT / DELETE /api/guilds/:guildId/events/:eventId/waitlist (v1.14.0) ─────
 // Wait for a slot in a full role, keeping your current one. Joining puts you on
 // the roster (Unassigned) if you weren't; one line at a time per event, so
 // waiting for another role moves you to the back of that one.
 
-eventsRouter.put('/:guildId/events/:eventId/waitlist', requireAuth, async (req, res) => {
+/** Shared with the desktop app's Events tab (routes/desktopEvents.ts, v1.68.0). */
+export const putWaitlist: RequestHandler = async (req, res) => {
   const ctx = await signupContext(req, res);
   if (!ctx) return;
   const { guildId, eventId, dbUser, displayName } = ctx;
@@ -600,15 +605,18 @@ eventsRouter.put('/:guildId/events/:eventId/waitlist', requireAuth, async (req, 
   if (result.joined) triggerBot(`/trigger/rsvp-join/${eventId}/${userId}`);
   triggerBot(`/trigger/rsvp/${eventId}`);
   res.json({ success: true, data: await eventDto(eventId) } satisfies ApiResponse<EventDto>);
-});
+};
+eventsRouter.put('/:guildId/events/:eventId/waitlist', requireAuth, putWaitlist);
 
-eventsRouter.delete('/:guildId/events/:eventId/waitlist', requireAuth, async (req, res) => {
+/** Shared with the desktop app's Events tab (routes/desktopEvents.ts, v1.68.0). */
+export const deleteWaitlist: RequestHandler = async (req, res) => {
   const ctx = await signupContext(req, res);
   if (!ctx) return;
   await prisma.eventWaitlist.deleteMany({ where: { eventId: ctx.eventId, userId: ctx.dbUser.discordId } });
   triggerBot(`/trigger/rsvp/${ctx.eventId}`);
   res.json({ success: true, data: await eventDto(ctx.eventId) } satisfies ApiResponse<EventDto>);
-});
+};
+eventsRouter.delete('/:guildId/events/:eventId/waitlist', requireAuth, deleteWaitlist);
 
 // ── PATCH /api/guilds/:guildId/events/:eventId ───────────────────────────────
 
