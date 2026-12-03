@@ -11,7 +11,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormatsImport from 'ajv-formats';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { DESKTOP_WRITES_PER_MINUTE, type DesktopActionDto, type DesktopWriteResultDto } from '@dem/shared';
 import { createServer } from '../server/app.js';
 import { resetDiscordRest } from '../lib/discordRest.js';
@@ -216,11 +216,13 @@ const rows = (where: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   process.env['DESKTOP_WRITES'] = 'on';
+  process.env['DESKTOP_TABS'] = 'on';
   process.env['BOT_INTERNAL_URL'] = BOT;
   botCalls = [];
 });
 afterEach(() => {
   delete process.env['DESKTOP_WRITES'];
+  delete process.env['DESKTOP_TABS'];
   process.env['BOT_INTERNAL_URL'] = '';
   vi.unstubAllGlobals();
   resetDiscordRest();
@@ -251,6 +253,12 @@ describe('every write route', () => {
       r = await request(app).post(path).send({});
       expect([r.status, r.body.code]).toEqual([404, 'not_enabled']);
       process.env['DESKTOP_WRITES'] = 'on';
+      // Writes on but the tabs off: still 404 not_enabled (no writes without the tabs that show them)
+      delete process.env['DESKTOP_TABS'];
+      r = await write(w.taker.token, path, { body: body(w, op) });
+      expect([r.status, r.body.code]).toEqual([404, 'not_enabled']);
+      expectValid(op, r);
+      process.env['DESKTOP_TABS'] = 'on';
 
       // No token: 401; a token without the write scope: 403 missing_scope
       await request(app).post(path).set('Idempotency-Key', newKey()).send({}).expect(401);
@@ -412,6 +420,110 @@ describe('every write route', () => {
     await settle();
     expect((await rows()).map((r) => r.targetId)).toEqual([w.open.id]);
   });
+
+  it('after 24 h a row keeps its audit line but loses its key and stored answer', async () => {
+    const w = await world();
+    const { pruneActionLog, resetDesktopWritesPrune } = await import('../lib/desktopWrites.js');
+    const key = newKey();
+    await write(w.taker.token, pathOf(w, 'take'), { key }).expect(200);
+    const fresh = newKey();
+    await write(w.taker.token, pathOf(w, 'take', w.single.id), { key: fresh }).expect(200);
+    const [old] = await rows({ idempotencyKey: key });
+    expect(old!.storedResponse).toContain('Taker'); // the answer names the crew
+    await prisma.desktopActionLog.update({
+      where: { id: old!.id },
+      data: { createdAt: new Date(Date.now() - DAY - 60_000) },
+    });
+
+    // On a write (at most hourly)…
+    resetDesktopWritesPrune();
+    await write(w.rival.token, pathOf(w, 'leave'));
+    await settle();
+    const after = await prisma.desktopActionLog.findUniqueOrThrow({ where: { id: old!.id } });
+    expect(after).toMatchObject({ action: 'job.take', result: 'ok', httpStatus: 200, idempotencyKey: null });
+    expect(after.storedResponse).toBeNull();
+    // …the row within 24 h keeps both
+    const [recent] = await rows({ idempotencyKey: fresh });
+    expect(recent!.storedResponse).not.toBeNull();
+
+    // The same, called directly a day later
+    await pruneActionLog(Date.now() + DAY + 60_000);
+    expect(await prisma.desktopActionLog.count({ where: { storedResponse: { not: Prisma.DbNull } } })).toBe(0);
+    expect(await prisma.desktopActionLog.count({ where: { idempotencyKey: { not: null } } })).toBe(0);
+    expect(await prisma.desktopActionLog.count()).toBe(3);
+  });
+
+  it('a key reused for a different change is 400 bad_request, never the other answer', async () => {
+    const w = await world();
+    const key = newKey();
+    const first = await write(w.taker.token, pathOf(w, 'take'), { key }).expect(200);
+    for (const other of [pathOf(w, 'leave'), pathOf(w, 'take', w.single.id)]) {
+      const r = await write(w.taker.token, other, { key });
+      expect([r.status, r.body.code]).toEqual([400, 'bad_request']);
+      expect(r.body.error).toBe('That Idempotency-Key was used for a different change.');
+      expectValid('take', r);
+    }
+    const r = await write(w.taker.token, pathOf(w, 'pick'), { key, body: { itemId: w.items[0]!.id } });
+    expect([r.status, r.body.code]).toEqual([400, 'bad_request']);
+    // Nothing written or logged by those; the first answer still replays
+    expect(await prisma.desktopActionLog.count()).toBe(1);
+    expect(await prisma.jobCrew.count({ where: { userId: w.taker.id } })).toBe(1);
+    expect(await prisma.lootAssignment.count()).toBe(0);
+    expect((await write(w.taker.token, pathOf(w, 'take'), { key })).text).toBe(first.text);
+  });
+
+  it('a row left pending by a crash frees its key after 60 s', async () => {
+    const w = await world();
+    const token = await prisma.desktopToken.findFirstOrThrow({ where: { userId: w.taker.user.id } });
+    const key = newKey();
+    const stuck = await prisma.desktopActionLog.create({
+      data: {
+        discordId: w.taker.id,
+        tokenId: token.id,
+        action: 'job.take',
+        targetType: 'job',
+        targetId: w.open.id,
+        guildId: w.H.guildId,
+        result: 'pending',
+        httpStatus: 0,
+        ref: 'R',
+        idempotencyKey: key,
+        createdAt: new Date(Date.now() - 61_000),
+      },
+    });
+    const r = await write(w.taker.token, pathOf(w, 'take'), { key });
+    expect(r.status).toBe(200);
+    expectValid('take', r);
+    expect(await prisma.desktopActionLog.findUniqueOrThrow({ where: { id: stuck.id } })).toMatchObject({
+      result: 'error',
+      httpStatus: 500,
+      idempotencyKey: null,
+    });
+    expect((await rows({ idempotencyKey: key })).map((x) => [x.id === r.body.data.auditRef, x.result])).toEqual([
+      [true, 'ok'],
+    ]);
+
+    // A pending row younger than that is still being handled: wait, then 409 with no code
+    const busyKey = newKey();
+    await prisma.desktopActionLog.create({
+      data: {
+        discordId: stuck.discordId,
+        tokenId: stuck.tokenId,
+        action: stuck.action,
+        targetType: stuck.targetType,
+        targetId: stuck.targetId,
+        guildId: stuck.guildId,
+        result: 'pending',
+        httpStatus: 0,
+        ref: 'R',
+        idempotencyKey: busyKey,
+        createdAt: new Date(Date.now() - 50_000),
+      },
+    });
+    const busy = await write(w.taker.token, pathOf(w, 'take'), { key: busyKey });
+    expect([busy.status, busy.body.code]).toEqual([409, undefined]);
+    expectValid('take', busy);
+  }, 20_000);
 });
 
 // ── W1: take / leave a job ────────────────────────────────────────────────────
@@ -555,9 +667,7 @@ describe('W2 loot pick', () => {
     expect(botCalls.map((c) => c.path)).toEqual([`/trigger/snake-turn/${w.op.id}`]);
 
     // The tab agrees with the answer's draft
-    process.env['DESKTOP_TABS'] = 'on';
     const tab = await request(app).get('/api/desktop/loot').set(auth(w.taker.token)).expect(200);
-    delete process.env['DESKTOP_TABS'];
     expect(tab.body.data.drafts.find((d: { sessionId: string }) => d.sessionId === w.draft.id)).toEqual(draft);
   });
 
@@ -703,6 +813,22 @@ describe('events:write sign-up routes', () => {
     expect(off.status).toBe(404);
     expect(off.body).toEqual({ success: false, error: 'Events are off in that server' });
     expect(await prisma.desktopActionLog.count()).toBe(7);
+  });
+
+  it('do not count towards the writes rate limit', async () => {
+    const w = await world();
+    const ev = await createEvent(w.H.guildId, w.poster.id, {
+      startTime: new Date(Date.now() + 2 * 3600_000),
+      status: 'ACTIVE',
+    });
+    const path = `/api/desktop/guilds/${w.H.guildId}/events/${ev.id}/rsvp`;
+    for (let i = 0; i < DESKTOP_WRITES_PER_MINUTE + 2; i++) {
+      await request(app).put(path).set(auth(w.taker.token)).send({ role: null }).expect(200);
+    }
+    // A full minute of sign-ups, then a job: not limited
+    expect((await write(w.taker.token, pathOf(w, 'take'))).status).toBe(200);
+    for (let i = 1; i < DESKTOP_WRITES_PER_MINUTE; i++) await write(w.taker.token, pathOf(w, 'leave'));
+    expect((await write(w.taker.token, pathOf(w, 'leave'))).status).toBe(429);
   });
 
   it('are not rate limited and work with DESKTOP_WRITES off', async () => {

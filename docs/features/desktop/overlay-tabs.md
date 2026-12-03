@@ -57,30 +57,47 @@
   auto-picks, the turn notice, completing the session. Loot must be on in the
   session's server.
 - Every write goes through `desktopWriteRoute()` (`lib/desktopWrites.ts`):
-  404 `not_enabled` unless `DESKTOP_WRITES=on` (before any sign-in check),
-  then the scope (403 `missing_scope`); an `Idempotency-Key` header
+  404 `not_enabled` unless both `DESKTOP_WRITES=on` and `DESKTOP_TABS=on`
+  (before any sign-in check: no writes without the tabs that show them), then
+  the scope (403 `missing_scope`); an `Idempotency-Key` header
   (`^[A-Za-z0-9-]{8,64}$`, else 400 `bad_request`): a repeat from the same
   device within 24 h answers the stored answer byte for byte and writes
-  nothing (one sent while the first runs waits for it); at most 10 writes a
-  minute per device (429 `rate_limited`, `Retry-After`; refusals count; the
-  limited attempt's key isn't kept, nor a 500's). The website's plain answers
-  become the contract's codes: `job_full`, `already_taken` (on the crew, or
-  the item is picked), `not_on_crew`, `gone` (job closed, not visible from
-  that server, item or session not there), `not_your_turn` (also a closed or
-  non-snake draft). A refusal with no code (403 no viewer role, 404 module
-  off, own job) is answered in words. Success is `WriteResult`: `serverNow`,
-  `auditRef`, and the `job` row (`desktopJobRow`) or the `draft`
-  (`desktopDraftFor`, null once it isn't one of my drafts).
+  nothing. The same key for another action, target or server is 400
+  `bad_request` (never the other answer). One sent while the first runs waits
+  up to 5 s, then gets 409 with no code (still being handled). A row still
+  `pending` after 60 s was left by a crash mid-write: it becomes `error` /
+  500 and its key is free again. At most 10 writes a minute per device
+  (`job.take`, `job.leave`, `loot.pick` only, refusals included; the logged
+  event sign-ups don't count): 429 `rate_limited`, `Retry-After`. The key of
+  a 429 or a 500 isn't kept, so the app can send the same request again.
+- A retry after a 500 runs again, and may be refused (`already_taken`,
+  `not_your_turn`) although the first attempt went through before the
+  error: the app says it is checking again and refetches the tab, which
+  shows what happened.
+- The website's plain answers become the contract's codes: `job_full`,
+  `already_taken` (on the crew, or the item is picked), `not_on_crew`, `gone`
+  (job closed, not visible from that server, item or session not there),
+  `not_your_turn` (also a closed or non-snake draft). A refusal with no code
+  (403 no viewer role, 404 module off, own job) is answered in words. Success
+  is `WriteResult`: `serverNow`, `auditRef`, and the `job` row
+  (`desktopJobRow`) or the `draft` (`desktopDraftFor`, null once it isn't one
+  of my drafts).
 - `DesktopActionLog`: one row per attempt that got past the scope check
   (discordId, tokenId, action, target, guildId, result `ok` / code /
   `refused` / `error`, httpStatus, the request's ref, the key and stored
   answer); the row is made first, so its id is `auditRef`. The events:write
   sign-up routes write rows too (`auditDesktopCall`), with no key, limit or
-  change to their answers. Kept 90 days (pruned on a write, at most hourly).
+  change to their answers. The key and stored answer (which can name other
+  people: a job's crew, a draft's items) are cleared after 24 h; rows are
+  kept 90 days (both pruned on a write, at most hourly, `pruneActionLog`).
   `GET /api/me/desktop-actions` (cookie) lists the last 20 on the Desktop
-  apps page ("Recent actions from your apps"). Your data: exported
-  (`desktopApps.actionsFromYourApps`) and deleted.
+  apps page ("Recent actions from your apps"). Your data: exported without
+  the stored answers (`desktopApps.actionsFromYourApps`) and deleted.
+- The app's sign-in screen on the website says what a linked app can do as
+  the person (sign-ups, take/leave jobs, pick on their own draft turn) and
+  that every change is listed on the page.
 - Tests: `desktopWrites.test.ts` (every route: flag, scope, key, repeat,
-  concurrent repeat, rate limit, audit rows; W1 and W2 refusals; concurrent
+  concurrent repeat, key reuse, abandoned pending rows, rate limit, the
+  24 h clean-up, audit rows; W1 and W2 refusals; concurrent
   picks; the website's take/leave and events:write answers unchanged; the
   page's list; bodies against the contract).
