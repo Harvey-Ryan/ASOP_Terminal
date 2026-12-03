@@ -19,6 +19,9 @@ export const DESKTOP_SCOPES = [
   // Overlay tabs (reads): Trades and Jobs (Loot uses loot:read). docs/features/desktop/overlay-tabs.md
   'market:read',
   'jobs:read',
+  // Overlay tabs (writes): take/leave a job, pick on my snake-draft turn. Also need DESKTOP_WRITES=on.
+  'jobs:write',
+  'loot:write',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 

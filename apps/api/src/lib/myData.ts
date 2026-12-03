@@ -79,6 +79,7 @@ export async function exportMyData(userId: string) {
     blueprintSharing,
     overlayAcks,
     presence,
+    desktopActions,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
@@ -265,6 +266,21 @@ export async function exportMyData(userId: string) {
       where: { discordId: d },
       select: { sharing: true, inGame: true, since: true, lastSeen: true },
     }),
+    // Overlay tabs (writes): what their apps did as them (90 days).
+    prisma.desktopActionLog.findMany({
+      where: { discordId: d },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        createdAt: true,
+        action: true,
+        targetType: true,
+        targetId: true,
+        guildId: true,
+        result: true,
+        httpStatus: true,
+        ref: true,
+      },
+    }),
   ]);
 
   // Trades on their listings, with the whole conversation (it's theirs too).
@@ -379,6 +395,7 @@ export async function exportMyData(userId: string) {
       blueprintsHiddenFromServers: JSON.parse(blueprintSharing?.hiddenGuildIds ?? '[]') as string[],
       overlayAlertsDismissed: overlayAcks,
       inGamePresence: presence,
+      actionsFromYourApps: desktopActions,
     },
   };
 }
@@ -508,6 +525,7 @@ export async function deleteMyData(userId: string): Promise<DeleteResult> {
       await tx.blueprintSyncBatch.deleteMany({ where: { discordId: d } });
       await tx.overlayAlertAck.deleteMany({ where: { discordId: d } });
       await tx.desktopPresence.deleteMany({ where: { discordId: d } });
+      await tx.desktopActionLog.deleteMany({ where: { discordId: d } });
       // AI assistant (v1.56.0): their counts, flagged questions and notice go.
       await tx.aiUsage.deleteMany({ where: { discordId: d } });
       await tx.aiFlag.deleteMany({ where: { discordId: d } });

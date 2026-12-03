@@ -87,11 +87,13 @@ export function jobVisibleTo(
 }
 
 /** Why someone can't take a job, or null if they can. */
+export type JobTakeProblem = 'closed' | 'own' | 'taken' | 'full';
+
 export function jobTakeProblem(
   job: { status: string; slots: number; posterId: string },
   crew: readonly { userId: string }[],
   userId: string,
-): 'closed' | 'own' | 'taken' | 'full' | null {
+): JobTakeProblem | null {
   if (job.status !== 'OPEN') return 'closed';
   if (job.posterId === userId) return 'own';
   if (crew.some((c) => c.userId === userId)) return 'taken';

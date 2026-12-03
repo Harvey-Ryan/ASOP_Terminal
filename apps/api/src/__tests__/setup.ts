@@ -26,6 +26,7 @@ beforeEach(async () => {
     prisma.blueprintSyncBatch.deleteMany(),
     prisma.overlayAlertAck.deleteMany(),
     prisma.desktopPresence.deleteMany(),
+    prisma.desktopActionLog.deleteMany(),
     prisma.serviceHeartbeat.deleteMany(),
     prisma.dkpTransaction.deleteMany(),
     prisma.dkpBalance.deleteMany(),

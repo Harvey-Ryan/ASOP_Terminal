@@ -5,8 +5,8 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Laptop, MonitorSmartphone, Bell } from 'lucide-react';
-import { normalizeUserCode } from '@dem/shared';
+import { Eye, Laptop, MonitorSmartphone, Bell, History } from 'lucide-react';
+import { desktopActionWords, desktopResultWords, normalizeUserCode } from '@dem/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ApiError } from '@/api/client';
@@ -271,6 +271,38 @@ function OverlayCard() {
   );
 }
 
+// ── Recent actions from your apps ─────────────────────────────────────────────
+
+function ActionsCard() {
+  const { data } = useQuery({ queryKey: ['desktop-actions'], queryFn: desktopApi.actions });
+  if (!data?.length) return null;
+  return (
+    <Card>
+      <Heading icon={History}>Recent actions from your apps</Heading>
+      <CardContent className="divide-y divide-border pt-0">
+        {data.map((a) => (
+          <div key={a.id} className="flex items-center justify-between gap-4 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">{desktopActionWords(a.action)}</p>
+              <p className="text-xs text-muted-foreground">
+                {when(a.at)} · {a.device ?? 'a signed-out app'}
+              </p>
+            </div>
+            <span
+              className={`text-xs ${a.result === 'ok' ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400'}`}
+            >
+              {desktopResultWords(a.result)}
+            </span>
+          </div>
+        ))}
+        <p className="py-3 text-xs text-muted-foreground">
+          Something here you didn&apos;t do? Sign that app out above.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function DesktopLinkPage() {
   return (
     <div className="max-w-2xl space-y-4">
@@ -283,6 +315,7 @@ export function DesktopLinkPage() {
       </div>
       <ApproveCard />
       <DevicesCard />
+      <ActionsCard />
       <SharingCard />
       <OverlayCard />
     </div>

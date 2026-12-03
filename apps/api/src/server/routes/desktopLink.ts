@@ -5,12 +5,15 @@
 //   POST /api/me/devices/approve         { userCode, approve }
 //   GET/PUT /api/me/blueprint-sharing    servers their synced blueprints are hidden from
 //   GET/PUT /api/me/overlay-prefs        which overlay alerts they get
+//   GET  /api/me/desktop-actions         what their apps did as them (last 20, DesktopActionLog)
 
 import { Router, type Request, type Response } from 'express';
 import {
+  DESKTOP_ACTIONS_LISTED,
   normalizeUserCode,
   parseScopes,
   type ApiResponse,
+  type DesktopActionDto,
   type DesktopDeviceDto,
   type PendingDeviceDto,
 } from '@dem/shared';
@@ -37,6 +40,32 @@ desktopLinkRouter.get('/me/devices', requireAuth, async (req: Request, res: Resp
     lastUsedAt: r.lastUsedAt.toISOString(),
   }));
   res.json({ success: true, data } satisfies ApiResponse<DesktopDeviceDto[]>);
+});
+
+// Recent actions from your apps (overlay writes and sign-ups), newest first, refusals included.
+desktopLinkRouter.get('/me/desktop-actions', requireAuth, async (req: Request, res: Response) => {
+  const me = await prisma.user.findUnique({ where: { id: req.session.userId! }, select: { discordId: true } });
+  if (!me) return fail(res, 401, 'Unauthorized');
+  const rows = await prisma.desktopActionLog.findMany({
+    where: { discordId: me.discordId },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: DESKTOP_ACTIONS_LISTED,
+  });
+  const devices = await prisma.desktopToken.findMany({
+    where: { userId: req.session.userId!, id: { in: [...new Set(rows.map((r) => r.tokenId))] } },
+    select: { id: true, label: true },
+  });
+  const label = new Map(devices.map((d) => [d.id, d.label]));
+  const data: DesktopActionDto[] = rows.map((r) => ({
+    id: r.id,
+    at: r.createdAt.toISOString(),
+    action: r.action,
+    result: r.result,
+    httpStatus: r.httpStatus,
+    device: label.get(r.tokenId) ?? null,
+    ref: r.ref,
+  }));
+  res.json({ success: true, data } satisfies ApiResponse<DesktopActionDto[]>);
 });
 
 desktopLinkRouter.delete('/me/devices/:id', requireAuth, async (req: Request, res: Response) => {

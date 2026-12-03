@@ -14,6 +14,7 @@ import {
   TAB_OPEN_JOBS_MAX,
   jobTakeProblem,
   jobVisibleTo,
+  serverLabel,
   type DesktopJobRowDto,
   type DesktopJobsTabDto,
 } from '@dem/shared';
@@ -72,6 +73,61 @@ async function alliesOf(discordGuildIds: string[]): Promise<Map<string, Set<stri
   return out;
 }
 
+/** One job as a tab row, seen through `via` (a server of the reader's whose board shows it). */
+export function toJobRow(
+  j: JobWithCrew,
+  via: { guildId: string; tag: string },
+  discordId: string,
+  withCrewNames: boolean,
+  now: Date,
+): DesktopJobRowDto {
+  const mine = j.posterId === discordId ? 'poster' : j.crew.some((c) => c.userId === discordId) ? 'crew' : 'none';
+  const status = statusOf(j, now);
+  return {
+    id: j.id,
+    guildId: via.guildId,
+    guildTag: via.tag,
+    kind: j.kind as DesktopJobRowDto['kind'],
+    title: j.title,
+    reward: j.reward,
+    location: j.location,
+    whenText: j.whenText,
+    slots: j.slots,
+    taken: j.crew.length,
+    poster: { discordId: j.posterId, username: j.posterName },
+    status,
+    expiresAt: j.expiresAt.toISOString(),
+    createdAt: j.createdAt.toISOString(),
+    crew: withCrewNames ? j.crew.map((c) => ({ discordId: c.userId, username: c.username })) : [],
+    mine,
+    canTake: jobTakeProblem({ ...j, status }, j.crew, discordId) === null,
+    webUrl: `${WEB_URL()}/dashboard/servers/${via.guildId}/jobs`,
+  };
+}
+
+/**
+ * The row a desktop write answers with (take/leave): the job as the tab shows
+ * it through the server in the request, crew names when the reader is on it
+ * or posted it (as in the tab's Posted and Crewing lists).
+ */
+export async function desktopJobRow(
+  jobId: string,
+  guildId: string,
+  discordId: string,
+  now = new Date(),
+): Promise<DesktopJobRowDto | null> {
+  const [j, g] = await Promise.all([
+    prisma.job.findUnique({ where: { id: jobId }, include: withCrew }),
+    prisma.guild.findUnique({
+      where: { guildId },
+      select: { name: true, settings: { select: { allianceTag: true } } },
+    }),
+  ]);
+  if (!j) return null;
+  const mine = j.posterId === discordId || j.crew.some((c) => c.userId === discordId);
+  return toJobRow(j, { guildId, tag: serverLabel(g?.settings?.allianceTag, g?.name) }, discordId, mine, now);
+}
+
 export async function desktopJobsTab(req: Request, discordId: string, now = new Date()): Promise<DesktopJobsTabDto> {
   const { servers, unavailable } = await serverAccess(req);
   // The website's board: a viewer of the server, with the Job Board on there
@@ -111,30 +167,8 @@ export async function desktopJobsTab(req: Request, discordId: string, now = new 
     return ok.find((b) => b.guildId === j.guildId) ?? ok[0];
   };
 
-  const row = (j: JobWithCrew, via: ServerAccess, withCrewNames: boolean): DesktopJobRowDto => {
-    const mine = j.posterId === discordId ? 'poster' : j.crew.some((c) => c.userId === discordId) ? 'crew' : 'none';
-    const status = statusOf(j, now);
-    return {
-      id: j.id,
-      guildId: via.guildId,
-      guildTag: via.tag,
-      kind: j.kind as DesktopJobRowDto['kind'],
-      title: j.title,
-      reward: j.reward,
-      location: j.location,
-      whenText: j.whenText,
-      slots: j.slots,
-      taken: j.crew.length,
-      poster: { discordId: j.posterId, username: j.posterName },
-      status,
-      expiresAt: j.expiresAt.toISOString(),
-      createdAt: j.createdAt.toISOString(),
-      crew: withCrewNames ? j.crew.map((c) => ({ discordId: c.userId, username: c.username })) : [],
-      mine,
-      canTake: jobTakeProblem({ ...j, status }, j.crew, discordId) === null,
-      webUrl: `${WEB_URL()}/dashboard/servers/${via.guildId}/jobs`,
-    };
-  };
+  const row = (j: JobWithCrew, via: ServerAccess, withCrewNames: boolean) =>
+    toJobRow(j, via, discordId, withCrewNames, now);
 
   // Open jobs I can take: not mine, not full, newest first
   const open: DesktopJobRowDto[] = [];
