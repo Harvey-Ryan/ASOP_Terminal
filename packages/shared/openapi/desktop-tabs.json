@@ -58,10 +58,7 @@
     "schemas": {
       "ErrorEnvelope": {
         "type": "object",
-        "required": [
-          "success",
-          "error"
-        ],
+        "required": ["success", "error"],
         "properties": {
           "success": {
             "const": false
@@ -87,11 +84,7 @@
       },
       "Meta": {
         "type": "object",
-        "required": [
-          "serverNow",
-          "serversUnavailable",
-          "hiddenGuilds"
-        ],
+        "required": ["serverNow", "serversUnavailable", "hiddenGuilds"],
         "properties": {
           "serverNow": {
             "type": "string",
@@ -104,17 +97,13 @@
           "hiddenGuilds": {
             "type": "integer",
             "minimum": 0,
-            "description": "The person's ASOP servers left out (no viewer role",
-            "or the module is off).": null
+            "description": "The person's ASOP servers left out (no viewer role, or the module is off)."
           }
         }
       },
       "Person": {
         "type": "object",
-        "required": [
-          "discordId",
-          "username"
-        ],
+        "required": ["discordId", "username"],
         "properties": {
           "discordId": {
             "type": "string"
@@ -126,12 +115,7 @@
       },
       "DraftItem": {
         "type": "object",
-        "required": [
-          "itemId",
-          "name",
-          "quantity",
-          "qualityLevel"
-        ],
+        "required": ["itemId", "name", "quantity", "qualityLevel"],
         "properties": {
           "itemId": {
             "type": "string"
@@ -144,10 +128,7 @@
             "minimum": 1
           },
           "qualityLevel": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": ["integer", "null"]
           }
         }
       },
@@ -179,29 +160,20 @@
             "type": "string"
           },
           "eventId": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "eventName": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Event name",
-            "or the standalone session's name.": null
+            "type": ["string", "null"],
+            "description": "Event name, or the standalone session's name."
           },
           "myTurn": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Same rule as the website my-picks: the reader is the current picker (can be true before the draft starts)."
           },
           "picksBeforeMe": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": ["integer", "null"],
             "minimum": 0,
-            "description": "0 when myTurn; null when the draft has not started."
+            "description": "0 when it is the reader's turn in a started draft; null when the draft has not started or the reader has no pick left."
           },
           "round": {
             "type": "integer",
@@ -231,14 +203,7 @@
       },
       "LootRow": {
         "type": "object",
-        "required": [
-          "itemName",
-          "quantity",
-          "winner",
-          "mine",
-          "delivered",
-          "assignedAt"
-        ],
+        "required": ["itemName", "quantity", "winner", "mine", "delivered", "assignedAt"],
         "properties": {
           "itemName": {
             "type": "string"
@@ -261,17 +226,11 @@
             "type": "boolean"
           },
           "delivered": {
-            "type": [
-              "boolean",
-              "null"
-            ],
+            "type": ["boolean", "null"],
             "description": "Only for the host server's event creators and managers; else null."
           },
           "assignedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time"
           }
         }
@@ -300,28 +259,16 @@
             "type": "string"
           },
           "eventId": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "eventName": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "status": {
-            "enum": [
-              "OPEN",
-              "COMPLETED"
-            ]
+            "enum": ["OPEN", "COMPLETED"]
           },
           "completedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time"
           },
           "rows": {
@@ -339,16 +286,7 @@
       },
       "Undelivered": {
         "type": "object",
-        "required": [
-          "guildId",
-          "guildTag",
-          "sessionId",
-          "eventName",
-          "itemName",
-          "quantity",
-          "winner",
-          "assignedAt"
-        ],
+        "required": ["guildId", "guildTag", "sessionId", "eventName", "itemName", "quantity", "winner", "assignedAt"],
         "properties": {
           "guildId": {
             "type": "string"
@@ -360,10 +298,7 @@
             "type": "string"
           },
           "eventName": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "itemName": {
             "type": "string"
@@ -387,13 +322,7 @@
           },
           {
             "type": "object",
-            "required": [
-              "drafts",
-              "wins",
-              "lastOp",
-              "undelivered",
-              "canSeeUndelivered"
-            ],
+            "required": ["drafts", "wins", "lastOp", "undelivered", "canSeeUndelivered"],
             "properties": {
               "drafts": {
                 "type": "array",
@@ -401,8 +330,7 @@
                 "items": {
                   "$ref": "#/components/schemas/Draft"
                 },
-                "description": "My turn first",
-                "then by picksBeforeMe.": null
+                "description": "My turn first, then by picksBeforeMe."
               },
               "wins": {
                 "type": "array",
@@ -415,19 +343,13 @@
                     },
                     {
                       "type": "object",
-                      "required": [
-                        "guildTag",
-                        "eventName"
-                      ],
+                      "required": ["guildTag", "eventName"],
                       "properties": {
                         "guildTag": {
                           "type": "string"
                         },
                         "eventName": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
+                          "type": ["string", "null"]
                         }
                       }
                     }
@@ -451,7 +373,7 @@
                 "items": {
                   "$ref": "#/components/schemas/Undelivered"
                 },
-                "description": "Oldest first. Empty unless canSeeUndelivered."
+                "description": "Oldest first, all ages (no time window). Empty unless canSeeUndelivered."
               },
               "canSeeUndelivered": {
                 "type": "boolean",
@@ -493,12 +415,7 @@
             "$ref": "#/components/schemas/Person"
           },
           "status": {
-            "enum": [
-              "PENDING",
-              "ACCEPTED",
-              "DECLINED",
-              "CANCELLED"
-            ]
+            "enum": ["PENDING", "ACCEPTED", "DECLINED", "CANCELLED"]
           },
           "updatedAt": {
             "type": "string",
@@ -509,10 +426,7 @@
             "minimum": 0
           },
           "lastMessageAt": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time"
           },
           "webUrl": {
@@ -527,12 +441,7 @@
           },
           {
             "type": "object",
-            "required": [
-              "incoming",
-              "outgoing",
-              "pendingIncoming",
-              "unreadTotal"
-            ],
+            "required": ["incoming", "outgoing", "pendingIncoming", "unreadTotal"],
             "description": "Only trades the reader is buyer or seller of. Pending trades of any age, plus trades decided in the last 7 days. Message text is never sent. Same access as the website trades routes: signed in only, no viewer role or Marketplace switch; hiddenGuilds is always 0.",
             "properties": {
               "incoming": {
@@ -541,8 +450,7 @@
                 "items": {
                   "$ref": "#/components/schemas/TradeRow"
                 },
-                "description": "Requests on the reader's listings; PENDING first",
-                "then newest.": null
+                "description": "Requests on the reader's listings; PENDING first, then newest."
               },
               "outgoing": {
                 "type": "array",
@@ -550,8 +458,7 @@
                 "items": {
                   "$ref": "#/components/schemas/TradeRow"
                 },
-                "description": "The reader's own requests",
-                "newest first.": null
+                "description": "The reader's own requests, newest first."
               },
               "pendingIncoming": {
                 "type": "integer",
@@ -599,37 +506,19 @@
             "type": "string"
           },
           "kind": {
-            "enum": [
-              "HAULING",
-              "ESCORT",
-              "MINING",
-              "SALVAGE",
-              "CRAFTING",
-              "BOUNTY",
-              "MEDICAL",
-              "OTHER"
-            ]
+            "enum": ["HAULING", "ESCORT", "MINING", "SALVAGE", "CRAFTING", "BOUNTY", "MEDICAL", "OTHER"]
           },
           "title": {
             "type": "string"
           },
           "reward": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "location": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "whenText": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "slots": {
             "type": "integer",
@@ -643,12 +532,7 @@
             "$ref": "#/components/schemas/Person"
           },
           "status": {
-            "enum": [
-              "OPEN",
-              "DONE",
-              "CANCELLED",
-              "EXPIRED"
-            ]
+            "enum": ["OPEN", "DONE", "CANCELLED", "EXPIRED"]
           },
           "expiresAt": {
             "type": "string",
@@ -666,11 +550,7 @@
             "description": "Filled for jobs the reader posted or crews; empty in open."
           },
           "mine": {
-            "enum": [
-              "poster",
-              "crew",
-              "none"
-            ]
+            "enum": ["poster", "crew", "none"]
           },
           "canTake": {
             "type": "boolean"
@@ -687,11 +567,7 @@
           },
           {
             "type": "object",
-            "required": [
-              "open",
-              "posted",
-              "crewing"
-            ],
+            "required": ["open", "posted", "crewing"],
             "properties": {
               "open": {
                 "type": "array",
@@ -715,8 +591,7 @@
                 "items": {
                   "$ref": "#/components/schemas/JobRow"
                 },
-                "description": "Jobs the reader is crew on",
-                "OPEN first.": null
+                "description": "Jobs the reader is crew on: OPEN first, then closed ones (no age limit)."
               }
             }
           }
@@ -724,20 +599,14 @@
       },
       "WriteResult": {
         "type": "object",
-        "required": [
-          "success",
-          "data"
-        ],
+        "required": ["success", "data"],
         "properties": {
           "success": {
             "const": true
           },
           "data": {
             "type": "object",
-            "required": [
-              "serverNow",
-              "auditRef"
-            ],
+            "required": ["serverNow", "auditRef"],
             "properties": {
               "serverNow": {
                 "type": "string",
@@ -766,14 +635,7 @@
       },
       "EventRole": {
         "type": "object",
-        "required": [
-          "key",
-          "name",
-          "count",
-          "taken",
-          "waiting",
-          "forMe"
-        ],
+        "required": ["key", "name", "count", "taken", "waiting", "forMe"],
         "properties": {
           "key": {
             "type": "string"
@@ -845,35 +707,20 @@
             "format": "date-time"
           },
           "endTime": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time"
           },
           "phase": {
-            "enum": [
-              "cancelled",
-              "ended",
-              "live",
-              "soon",
-              "upcoming"
-            ]
+            "enum": ["cancelled", "ended", "live", "soon", "upcoming"]
           },
           "startVersion": {
             "type": "string"
           },
           "musterPoint": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "briefingSummary": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "vcNames": {
             "type": "array",
@@ -882,19 +729,13 @@
             }
           },
           "threadUrl": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "webUrl": {
             "type": "string"
           },
           "briefingUrl": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "yes": {
             "type": "integer"
@@ -903,10 +744,7 @@
             "type": "integer"
           },
           "slots": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": ["integer", "null"]
           },
           "roles": {
             "type": "array",
@@ -916,51 +754,25 @@
           },
           "mine": {
             "type": "object",
-            "required": [
-              "status",
-              "role",
-              "roleName",
-              "waitlistRole",
-              "waitlistRoleName",
-              "waitlistPlace"
-            ],
+            "required": ["status", "role", "roleName", "waitlistRole", "waitlistRoleName", "waitlistPlace"],
             "properties": {
               "status": {
-                "enum": [
-                  "yes",
-                  "maybe",
-                  "none"
-                ]
+                "enum": ["yes", "maybe", "none"]
               },
               "role": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": ["string", "null"]
               },
               "roleName": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": ["string", "null"]
               },
               "waitlistRole": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": ["string", "null"]
               },
               "waitlistRoleName": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": ["string", "null"]
               },
               "waitlistPlace": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": ["integer", "null"]
               }
             }
           },
@@ -972,13 +784,7 @@
       "EventsTab": {
         "type": "object",
         "description": "DesktopEventsDto (packages/shared/src/desktop.ts), unchanged since v1.68.0. Uses hiddenServers (not hiddenGuilds); kept for compatibility.",
-        "required": [
-          "serverNow",
-          "events",
-          "more",
-          "hiddenServers",
-          "serversUnavailable"
-        ],
+        "required": ["serverNow", "events", "more", "hiddenServers", "serversUnavailable"],
         "properties": {
           "serverNow": {
             "type": "string",
@@ -1010,9 +816,7 @@
         "summary": "Events tab (existing, v1.68.0)",
         "security": [
           {
-            "desktopToken": [
-              "events:read"
-            ]
+            "desktopToken": ["events:read"]
           }
         ],
         "responses": {
@@ -1022,10 +826,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -1049,9 +850,7 @@
         "operationId": "lootTab",
         "security": [
           {
-            "desktopToken": [
-              "loot:read"
-            ]
+            "desktopToken": ["loot:read"]
           }
         ],
         "responses": {
@@ -1061,10 +860,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -1109,9 +905,7 @@
         "operationId": "tradesTab",
         "security": [
           {
-            "desktopToken": [
-              "market:read"
-            ]
+            "desktopToken": ["market:read"]
           }
         ],
         "responses": {
@@ -1121,10 +915,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -1169,9 +960,7 @@
         "operationId": "jobsTab",
         "security": [
           {
-            "desktopToken": [
-              "jobs:read"
-            ]
+            "desktopToken": ["jobs:read"]
           }
         ],
         "responses": {
@@ -1181,10 +970,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -1230,9 +1016,7 @@
         "summary": "W1 take a job (approved 2026-12-03)",
         "security": [
           {
-            "desktopToken": [
-              "jobs:write"
-            ]
+            "desktopToken": ["jobs:write"]
           }
         ],
         "parameters": [
@@ -1288,9 +1072,7 @@
         "summary": "W1 leave a job's crew (approved 2026-12-03)",
         "security": [
           {
-            "desktopToken": [
-              "jobs:write"
-            ]
+            "desktopToken": ["jobs:write"]
           }
         ],
         "parameters": [
@@ -1347,9 +1129,7 @@
         "description": "Runs the website's assign handler with userId = the reader. Refused (409 not_your_turn) unless the session is an OPEN snake draft and the reader is the current picker. Works for event and standalone sessions.",
         "security": [
           {
-            "desktopToken": [
-              "loot:write"
-            ]
+            "desktopToken": ["loot:write"]
           }
         ],
         "parameters": [
@@ -1379,9 +1159,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "itemId"
-                ],
+                "required": ["itemId"],
                 "properties": {
                   "itemId": {
                     "type": "string"

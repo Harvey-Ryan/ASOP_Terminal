@@ -32,6 +32,7 @@ import {
 import { prisma } from '../prisma.js';
 import { assertModuleEnabled } from '../assertModuleEnabled.js';
 import { canHandOut, canView, serverAccess, type ServerAccess } from '../desktopHome.js';
+import { snakePick } from '../lootDraftPick.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -48,22 +49,13 @@ function jsonList(raw: string | null | undefined): string[] {
   }
 }
 
-/** Who picks at a position of a snake draft (skips count as positions); the same order as routes/loot.ts. */
-function pickerAt(position: number, order: readonly string[]): string | null {
-  const n = order.length;
-  if (n === 0) return null;
-  const round = Math.floor(position / n);
-  const pos = position % n;
-  return round % 2 === 0 ? order[pos]! : order[n - 1 - pos]!;
-}
-
 /** Awards made so far plus skipped turns: the draft position now. */
 const positionOf = (s: { skipCount: number; items: { assignments: unknown[] }[] }) =>
   s.items.reduce((n, i) => n + i.assignments.length, 0) + s.skipCount;
 
 /** The person whose turn it is in a snake draft (routes/loot.ts currentSnakePicker). */
 export function currentPicker(s: SessionWithItems): string | null {
-  return pickerAt(positionOf(s), jsonList(s.draftOrder));
+  return snakePick(positionOf(s), jsonList(s.draftOrder));
 }
 
 export interface SnakeDraftState {
@@ -99,11 +91,11 @@ export async function mySnakeDrafts(discordId: string): Promise<SnakeDraftState[
     const position = positionOf(session);
     // Event drafts end after draftOrder.length × 2 picks (routes/loot.ts); standalone ones after totalRounds.
     const totalRounds = session.eventId ? EVENT_DRAFT_ROUNDS : Math.max(1, session.totalRounds ?? 1);
-    const myTurn = pickerAt(position, order) === discordId;
+    const myTurn = snakePick(position, order) === discordId;
     let picksBeforeMe: number | null = null;
     if (session.draftStarted) {
       for (let p = position; p < n * totalRounds; p++) {
-        if (pickerAt(p, order) === discordId) {
+        if (snakePick(p, order) === discordId) {
           picksBeforeMe = p - position;
           break;
         }
@@ -221,7 +213,7 @@ class LootAccess {
       const picker =
         s.method === 'SNAKE_DRAFT' &&
         s.status === 'OPEN' &&
-        pickerAt(positionOf(s), jsonList(s.draftOrder)) === this.me;
+        snakePick(positionOf(s), jsonList(s.draftOrder)) === this.me;
       return picker || ev.confirmed.includes(this.me) ? where(host) : null;
     }
     // Standalone session: the host's managers, its owner, or someone in its draft order

@@ -17,6 +17,7 @@ import { assertLootDraftCreator } from '../../lib/assertLootDraftCreator.js';
 import { assertModuleEnabled } from '../../lib/assertModuleEnabled.js';
 import { triggerBot } from '../../lib/triggerBot.js';
 import { mySnakeDrafts } from '../../lib/desktopTabs/loot.js';
+import { assignDraftPick, snakePick, DRAFT_PICK_REFUSALS } from '../../lib/lootDraftPick.js';
 
 /**
  * Marks a loot session completed and tells the bot: results go to the event's
@@ -116,14 +117,6 @@ async function fetchSessionById(sessionId: string): Promise<SessionWithItems | n
     where: { id: sessionId },
     include: { items: { include: { assignments: true } } },
   });
-}
-
-function snakePick(position: number, order: string[]): string | null {
-  if (order.length === 0) return null;
-  const n = order.length;
-  const round = Math.floor(position / n);
-  const pos = position % n;
-  return round % 2 === 0 ? order[pos]! : order[n - 1 - pos]!;
 }
 
 function currentSnakePicker(session: SessionWithItems): string | null {
@@ -777,15 +770,10 @@ lootRouter.post('/:guildId/events/:eventId/loot/items/:itemId/assign', requireAu
   }
 
   if (!isManager) {
-    // Current snake draft picker may assign to themselves only
+    // Current snake draft picker may assign to themselves only (checked below, with the session held)
     const dbUser = await prisma.user.findUnique({ where: { id: req.session.userId } });
     const isSelf = dbUser && userId === dbUser.discordId;
-    const isPickerTurn =
-      session.method === 'SNAKE_DRAFT' &&
-      session.status === 'OPEN' &&
-      dbUser &&
-      currentSnakePicker(session) === dbUser.discordId;
-    if (!isSelf || !isPickerTurn) {
+    if (!isSelf || session.method !== 'SNAKE_DRAFT') {
       res.status(403).json({ success: false, error: 'Forbidden' } satisfies ApiResponse);
       return;
     }
@@ -813,23 +801,35 @@ lootRouter.post('/:guildId/events/:eventId/loot/items/:itemId/assign', requireAu
     }
   }
 
-  await prisma.lootAssignment.deleteMany({ where: { itemId } });
-  await prisma.lootAssignment.create({
-    data: {
-      itemId,
-      userId,
-      username,
-      ...(dkpSpent !== undefined ? { dkpSpent } : {}),
-      ...(pickNumber !== undefined ? { pickNumber } : {}),
-    },
-  });
-  // Remove the just-assigned item from everyone's queue
-  await prisma.lootDraftQueue.deleteMany({ where: { itemId, sessionId: session.id } });
+  let prevCount = session.items.reduce((n, i) => n + i.assignments.length, 0);
+  let wasAssigned = session.items.some((i) => i.id === itemId && i.assignments.length > 0);
+  if (isManager) {
+    await prisma.lootAssignment.deleteMany({ where: { itemId } });
+    await prisma.lootAssignment.create({
+      data: {
+        itemId,
+        userId,
+        username,
+        ...(dkpSpent !== undefined ? { dkpSpent } : {}),
+        ...(pickNumber !== undefined ? { pickNumber } : {}),
+      },
+    });
+    // Remove the just-assigned item from everyone's queue
+    await prisma.lootDraftQueue.deleteMany({ where: { itemId, sessionId: session.id } });
+  } else {
+    // A picker's own pick: open draft, their turn, an item of this session nobody has yet
+    const pick = await assignDraftPick(session.id, itemId, userId, { username, pickNumber });
+    if (!pick.ok) {
+      const { status, error } = DRAFT_PICK_REFUSALS[pick.reason];
+      res.status(status).json({ success: false, error } satisfies ApiResponse);
+      return;
+    }
+    prevCount = pick.prevCount;
+    wasAssigned = false;
+  }
 
   if (session.method === 'SNAKE_DRAFT' && session.status === 'OPEN') {
     const draftOrder: string[] = JSON.parse(session.draftOrder);
-    const prevCount = session.items.reduce((n, i) => n + i.assignments.length, 0);
-    const wasAssigned = session.items.some((i) => i.id === itemId && i.assignments.length > 0);
     let autoPickCount = prevCount + (wasAssigned ? 0 : 1);
 
     // Fetch event once for username map + DKP award
@@ -2168,33 +2168,44 @@ lootRouter.post('/:guildId/loot/sessions/:sessionId/items/:itemId/assign', requi
     return;
   }
 
+  // Officers and the session's owner hand out (or reassign) any item; everyone else only picks on their turn
+  let runsSession = true;
   if (!isManager) {
     const dbUser = await prisma.user.findUnique({ where: { id: req.session.userId } });
     const isOwner = session.ownerId !== null && dbUser?.discordId === session.ownerId;
     if (!isOwner) {
+      // Current snake draft picker may assign to themselves only (checked below, with the session held)
       const isSelf = dbUser && userId === dbUser.discordId;
-      const isPickerTurn =
-        session.method === 'SNAKE_DRAFT' &&
-        session.status === 'OPEN' &&
-        dbUser &&
-        currentSnakePicker(session) === dbUser.discordId;
-      if (!isSelf || !isPickerTurn) {
+      if (!isSelf || session.method !== 'SNAKE_DRAFT') {
         res.status(403).json({ success: false, error: 'Forbidden' } satisfies ApiResponse);
         return;
       }
+      runsSession = false;
     }
   }
 
-  await prisma.lootAssignment.deleteMany({ where: { itemId } });
-  await prisma.lootAssignment.create({
-    data: { itemId, userId, username, ...(pickNumber !== undefined ? { pickNumber } : {}) },
-  });
-  await prisma.lootDraftQueue.deleteMany({ where: { itemId, sessionId } });
+  let prevCount = session.items.reduce((n, i) => n + i.assignments.length, 0);
+  let wasAssigned = session.items.some((i) => i.id === itemId && i.assignments.length > 0);
+  if (runsSession) {
+    await prisma.lootAssignment.deleteMany({ where: { itemId } });
+    await prisma.lootAssignment.create({
+      data: { itemId, userId, username, ...(pickNumber !== undefined ? { pickNumber } : {}) },
+    });
+    await prisma.lootDraftQueue.deleteMany({ where: { itemId, sessionId } });
+  } else {
+    // A picker's own pick: open draft, their turn, an item of this session nobody has yet
+    const pick = await assignDraftPick(sessionId, itemId, userId, { username, pickNumber });
+    if (!pick.ok) {
+      const { status, error } = DRAFT_PICK_REFUSALS[pick.reason];
+      res.status(status).json({ success: false, error } satisfies ApiResponse);
+      return;
+    }
+    prevCount = pick.prevCount;
+    wasAssigned = false;
+  }
 
   if (session.method === 'SNAKE_DRAFT' && session.status === 'OPEN') {
     const draftOrder: string[] = JSON.parse(session.draftOrder);
-    const prevCount = session.items.reduce((n, i) => n + i.assignments.length, 0);
-    const wasAssigned = session.items.some((i) => i.id === itemId && i.assignments.length > 0);
     const startPosition = prevCount + (wasAssigned ? 0 : 1);
     const participants: LootParticipant[] = JSON.parse(session.participants);
     const usernameMap = new Map(participants.map((p) => [p.userId, p.username]));
