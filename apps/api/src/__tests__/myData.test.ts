@@ -70,6 +70,10 @@ async function world() {
   await prisma.wikeloProgress.create({
     data: { discordId: d, missionId: 'mission-f7', ticked: JSON.stringify(['favor']), completedAt: null },
   });
+  // v1.69.0: the desktop app's in-game heartbeat.
+  await prisma.desktopPresence.create({
+    data: { discordId: d, sharing: true, inGame: true, since: new Date(), lastSeen: new Date(), deviceId: 'dev' },
+  });
   // v1.56.0: assistant counts, a flagged question and the privacy notice.
   await prisma.aiUsage.create({
     data: {
@@ -206,6 +210,7 @@ describe('your data', () => {
     expect(data.corrections.sent[0]).toMatchObject({ recordName: 'Arbor MH1', value: 2400, creditName: 'Rook' });
     expect(data.corrections.confirmed).toHaveLength(1);
     expect(data.corrections.dataReviewerSince).not.toBeNull();
+    expect(data.desktopApps.inGamePresence).toMatchObject({ sharing: true, inGame: true });
     expect(data.briefingsLastEditedByYou).toEqual([expect.objectContaining({ eventId: expect.any(String) })]);
     expect(res.text).not.toMatch(/SECRET-ACCESS|SECRET-REFRESH/);
     expect(res.text).not.toContain(w.user.calendarToken!);
@@ -237,6 +242,7 @@ describe('your data', () => {
     expect(await prisma.fleetShip.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.fleetOwner.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.wikeloProgress.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.desktopPresence.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.aiUsage.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.aiFlag.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.aiNoticeSeen.count({ where: { discordId: d } })).toBe(0);
