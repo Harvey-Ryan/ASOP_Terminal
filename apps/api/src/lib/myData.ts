@@ -252,7 +252,19 @@ export async function exportMyData(userId: string) {
     prisma.desktopToken.findMany({
       where: { userId },
       orderBy: { createdAt: 'asc' },
-      select: { label: true, appVersion: true, scopes: true, createdAt: true, lastUsedAt: true, revokedAt: true },
+      select: {
+        label: true,
+        appVersion: true,
+        scopes: true,
+        createdAt: true,
+        lastUsedAt: true,
+        revokedAt: true,
+        // One login (v1.70.0): one-time website sign-in links the device asked for (never the code).
+        webLinks: {
+          orderBy: { createdAt: 'asc' },
+          select: { path: true, createdAt: true, expiresAt: true, usedAt: true },
+        },
+      },
     }),
     prisma.ownedBlueprint.findMany({
       where: { discordId: d },

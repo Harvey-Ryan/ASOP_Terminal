@@ -6,8 +6,9 @@ import { isPlatformAdminId } from '../../lib/platformAdmin.js';
 import { buildOAuthUrl, exchangeCode, fetchDiscordUser } from '../../lib/discord-oauth.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { encryptToken } from '../../lib/discordTokens.js';
-import { getGuildIconUrl, resolveAvatarUrl, canManageGuild, safeReturnPath } from '@dem/shared';
+import { getGuildIconUrl, resolveAvatarUrl, canManageGuild, safeReturnPath, desktopWebLinkOn } from '@dem/shared';
 import { getUserGuilds, GuildsUnavailableError } from '../../lib/userGuilds.js';
+import { redeemWebLink } from '../../lib/desktopWebLink.js';
 import type { ApiResponse, DiscordUser, ManagedGuild, MeResponse } from '@dem/shared';
 
 export const authRouter = Router();
@@ -121,6 +122,58 @@ authRouter.get('/callback', async (req, res) => {
     });
   } catch (err) {
     console.error('[auth/callback]', err);
+    res.redirect(`${WEB_URL()}/login?error=auth_failed`);
+  }
+});
+
+// ── GET /api/auth/desktop-link?code= ─────────────────────────────────────────
+// One login (v1.70.0): the desktop app's "Open on website". A good code starts
+// a fresh session as the app's person (regenerated, like the Discord callback)
+// and lands on the page the app asked for. A browser already signed in keeps its
+// own account (a link never switches it). A spent, expired or unknown code,
+// or a device that was signed out, goes to the sign-in page instead (which
+// returns to that page). lib/desktopWebLink.ts; off unless DESKTOP_WEB_LINK=on.
+
+authRouter.get('/desktop-link', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  if (!desktopWebLinkOn(process.env)) {
+    res.redirect(`${WEB_URL()}/login`);
+    return;
+  }
+  try {
+    const result = await redeemWebLink(req.query['code']);
+    if (result.ok && req.session.userId && req.session.userId !== result.userId) {
+      // Signed in here as someone else: never switch a browser's account from a
+      // link (someone could send theirs). The link is spent; they stay who they are.
+      res.redirect(`${WEB_URL()}${result.path}`);
+      return;
+    }
+    if (result.ok && req.session.userId === result.userId) {
+      res.redirect(`${WEB_URL()}${result.path}`);
+      return;
+    }
+    if (!result.ok) {
+      const next = result.path ? `&next=${encodeURIComponent(result.path)}` : '';
+      res.redirect(`${WEB_URL()}/login?error=desktop_link_${result.reason}${next}`);
+      return;
+    }
+    req.session.regenerate((regenErr) => {
+      if (regenErr) {
+        res.redirect(`${WEB_URL()}/login?error=session_error`);
+        return;
+      }
+      req.session.userId = result.userId;
+      req.session.save((saveErr) => {
+        if (saveErr) {
+          res.redirect(`${WEB_URL()}/login?error=session_error`);
+          return;
+        }
+        res.redirect(`${WEB_URL()}${result.path}`);
+      });
+    });
+  } catch (err) {
+    console.error('[auth/desktop-link]', err);
     res.redirect(`${WEB_URL()}/login?error=auth_failed`);
   }
 });

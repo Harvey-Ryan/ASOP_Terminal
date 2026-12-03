@@ -14,10 +14,12 @@ import {
   MAX_DESKTOP_DEVICES,
   cleanAppVersion,
   cleanDeviceLabel,
+  desktopWebLinkOn,
   userCodeFrom,
   type ApiResponse,
   type DeviceLinkStartDto,
   type DesktopMeDto,
+  type DesktopWebLinkDto,
 } from '@dem/shared';
 import { prisma } from '../../lib/prisma.js';
 import { newDesktopSecret, requireDesktopToken, sha256 } from '../../lib/desktopAuth.js';
@@ -29,6 +31,7 @@ import { desktopHomeRouter } from './desktopHome.js';
 import { desktopTabsRouter } from './desktopTabs.js';
 import { desktopWritesRouter } from './desktopWrites.js';
 import { publicAccess, serverAccess } from '../../lib/desktopHome.js';
+import { createWebLink } from '../../lib/desktopWebLink.js';
 import {
   DESKTOP_APPS,
   DESKTOP_APP_CHANNELS,
@@ -198,6 +201,36 @@ desktopRouter.post('/sign-out', requireDesktopToken(), async (req: Request, res:
   await prisma.desktopToken.update({ where: { id: req.desktop!.tokenId }, data: { revokedAt: new Date() } });
   res.json({ success: true } satisfies ApiResponse);
 });
+
+// ── POST /api/desktop/web-link { path } ──────────────────────────────────────
+// One login (v1.70.0): a one-time code the app turns into
+// <site>/api/auth/desktop-link?code=…, so "Open on website" lands signed in
+// (lib/desktopWebLink.ts). The app builds the address; only the code comes
+// from here. Off (404 not_enabled) unless DESKTOP_WEB_LINK=on.
+
+desktopRouter.post(
+  '/web-link',
+  (_req: Request, res: Response, next) => {
+    if (desktopWebLinkOn(process.env)) return next();
+    res.status(404).json({ success: false, error: 'Not enabled', code: 'not_enabled' } satisfies ApiResponse & {
+      code: string;
+    });
+  },
+  requireDesktopToken('web:link'),
+  async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as { path?: unknown };
+      const link = await createWebLink(req.desktop!.tokenId, body.path);
+      res.json({
+        success: true,
+        data: { code: link.code, path: link.path, expiresAt: link.expiresAt.toISOString() },
+      } satisfies ApiResponse<DesktopWebLinkDto>);
+    } catch (err) {
+      console.error('[POST desktop/web-link] error:', err);
+      fail(res, 500, 'Internal server error');
+    }
+  },
+);
 
 // ── GET /api/desktop/app/latest?app=asop-overlay&channel=stable ──────────────
 // Public: the signed update manifest of the newest published release

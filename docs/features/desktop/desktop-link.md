@@ -13,7 +13,7 @@
   `events:write` (v1.68.0, see overlay-events.md), `loot:read`,
   `presence:read`, `presence:write` (v1.69.0, see home-panels.md),
   `market:read`, `jobs:read`, `jobs:write`, `loot:write` (see
-  overlay-tabs.md); a token
+  overlay-tabs.md), `web:link` (v1.70.0, one login below); a token
   keeps the scopes it was signed in with; 90 days idle and it stops
   working; at most `MAX_DESKTOP_DEVICES` per person (the oldest is
   signed out). People see and sign out their apps on the same page.
@@ -57,3 +57,20 @@
   Cached 10 minutes; the last good answer is served when GitHub fails (503
   with none). Releases are drafts until a maintainer publishes one, and only
   published releases are served. A new desktop app goes into `DESKTOP_APPS`.
+- One login (v1.70.0): ASOP Overlay and the website share one sign-in
+  (Discord, through the website). Signing the app in already goes through
+  the website's own session: `/dashboard/link?code=…` approves it in one
+  click when the browser is signed in. The other way round, the app's "Open
+  on website" asks `POST /api/desktop/web-link { path }` (scope `web:link`,
+  404 `not_enabled` unless `DESKTOP_WEB_LINK=on`) for a one-time code
+  (`asopw_…`, `WEB_LINK_TTL_MS` = 60 s, at most `MAX_WEB_LINKS_PER_DEVICE`
+  unused per device) and opens `/api/auth/desktop-link?code=…`, which it
+  builds itself. That route (cookie side, `routes/auth.ts`) spends the code
+  once (`redeemWebLink`, `lib/desktopWebLink.ts`), only while the device is
+  still signed in, regenerates the session like the Discord callback and
+  lands on the path (`safeReturnPath`: `/dashboard…` or `/tools…`, else
+  `/dashboard`). A browser already signed in as someone else keeps its own
+  account (a link never switches it). Failures go to `/login?error=desktop_link_<reason>&next=…`.
+  `DesktopWebLink` rows go with their device and are listed (no code) under
+  the device in Your data. RockCrawler is being retired in favour of ASOP
+  Overlay and doesn't sign in.
