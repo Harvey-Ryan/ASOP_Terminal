@@ -1832,3 +1832,36 @@ model DesktopPresence {
 
   @@index([lastSeen])
 }
+
+/// Overlay tabs (writes): one row per write a desktop app tried as a person
+/// (take/leave a job, pick on their draft turn, event sign-ups), refusals
+/// included, listed to them on the Desktop apps page. A desktop write's
+/// Idempotency-Key is kept with the answer it got, so a repeat within 24 h
+/// gets the same answer and writes nothing (lib/desktopWrites.ts). Kept 90
+/// days; in Your data export and delete.
+model DesktopActionLog {
+  id             String   @id @default(cuid())
+  discordId      String
+  /// DesktopToken.id of the device that sent it
+  tokenId        String
+  /// job.take | job.leave | loot.pick | event.rsvp.put | event.rsvp.delete | event.waitlist.put | event.waitlist.delete
+  action         String
+  /// job | lootSession | event
+  targetType     String
+  targetId       String
+  /// The Discord server in the request's path
+  guildId        String
+  /// 'ok', the refusal's code (not_your_turn, job_full, …), 'refused', 'error', or 'pending' while it runs
+  result         String
+  httpStatus     Int
+  /// The request's ref (X-Request-Id), as shown to people in error messages
+  ref            String
+  idempotencyKey String?
+  /// The answer sent (its JSON text, as a JSON string), replayed byte for byte for a repeated Idempotency-Key
+  storedResponse Json?
+  createdAt      DateTime @default(now())
+
+  @@unique([tokenId, idempotencyKey])
+  @@index([createdAt])
+  @@index([discordId, createdAt])
+}

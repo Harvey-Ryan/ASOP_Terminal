@@ -27,6 +27,7 @@ import { desktopAlertsRouter } from './desktopAlerts.js';
 import { desktopEventsRouter } from './desktopEvents.js';
 import { desktopHomeRouter } from './desktopHome.js';
 import { desktopTabsRouter } from './desktopTabs.js';
+import { desktopWritesRouter } from './desktopWrites.js';
 import { publicAccess, serverAccess } from '../../lib/desktopHome.js';
 import {
   DESKTOP_APPS,
@@ -221,6 +222,7 @@ desktopRouter.use(desktopAlertsRouter);
 desktopRouter.use(desktopEventsRouter);
 desktopRouter.use(desktopHomeRouter);
 desktopRouter.use(desktopTabsRouter);
+desktopRouter.use(desktopWritesRouter);
 
 // Anything else under /api/desktop: a JSON 404, never the website.
 desktopRouter.use((_req: Request, res: Response) => fail(res, 404, 'Not found'));

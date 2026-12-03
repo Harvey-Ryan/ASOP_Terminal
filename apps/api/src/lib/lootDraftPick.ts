@@ -45,7 +45,8 @@ export async function assignDraftPick(
   sessionId: string,
   itemId: string,
   userId: string,
-  award: { username: string; pickNumber?: number },
+  /** pickNumber 'position': this pick's place in the draft, counted under the lock (the desktop pick) */
+  award: { username: string; pickNumber?: number | 'position' },
 ): Promise<DraftPickResult> {
   return prisma.$transaction(async (tx) => {
     const [session] = await tx.$queryRaw<
@@ -67,13 +68,9 @@ export async function assignDraftPick(
     if (!item) return { ok: false, reason: 'not_in_session' } as const;
     if (item._count.assignments > 0) return { ok: false, reason: 'already_taken' } as const;
 
+    const pickNumber = award.pickNumber === 'position' ? prevCount : award.pickNumber;
     await tx.lootAssignment.create({
-      data: {
-        itemId,
-        userId,
-        username: award.username,
-        ...(award.pickNumber !== undefined ? { pickNumber: award.pickNumber } : {}),
-      },
+      data: { itemId, userId, username: award.username, ...(pickNumber !== undefined ? { pickNumber } : {}) },
     });
     await tx.lootDraftQueue.deleteMany({ where: { itemId, sessionId } });
     return { ok: true, prevCount } as const;

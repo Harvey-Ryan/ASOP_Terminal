@@ -234,6 +234,50 @@ class LootAccess {
 const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
 const sessionName = (ev: { name: string } | undefined, s: { name: string | null }) => ev?.name ?? s.name ?? null;
 
+/** One of my drafts as a tab row. */
+function toDraftDto(d: SnakeDraftState, guildTag: string, eventName: string | null): DesktopDraftDto {
+  const s = d.session;
+  return {
+    sessionId: s.id,
+    guildId: s.guildId,
+    guildTag,
+    eventId: s.eventId,
+    eventName,
+    myTurn: d.myTurn,
+    picksBeforeMe: d.picksBeforeMe,
+    round: d.round,
+    totalRounds: d.totalRounds,
+    itemsLeftCount: d.itemsLeft.length,
+    itemsLeft: d.itemsLeft.slice(0, TAB_DRAFT_ITEMS_MAX).map((i) => ({
+      itemId: i.id,
+      name: i.name,
+      quantity: i.quantity,
+      qualityLevel: i.qualityLevel ?? null,
+    })),
+    pickPath: `guilds/${s.guildId}/loot/sessions/${s.id}/pick`,
+  };
+}
+
+/**
+ * The draft a desktop pick answers with: this session as the tab's Drafts list
+ * shows it to the person after the pick, or null once it is no longer one of
+ * their drafts (completed, or nothing left to pick). The person just picked in
+ * it, so the tab's access rule (the current picker / draft order) is met.
+ */
+export async function desktopDraftFor(discordId: string, sessionId: string): Promise<DesktopDraftDto | null> {
+  const d = (await mySnakeDrafts(discordId)).find((x) => x.session.id === sessionId);
+  if (!d) return null;
+  const s = d.session;
+  const [g, ev] = await Promise.all([
+    prisma.guild.findUnique({
+      where: { guildId: s.guildId },
+      select: { name: true, settings: { select: { allianceTag: true } } },
+    }),
+    s.eventId ? prisma.event.findUnique({ where: { id: s.eventId }, select: { name: true } }) : null,
+  ]);
+  return toDraftDto(d, serverLabel(g?.settings?.allianceTag, g?.name), sessionName(ev ?? undefined, s));
+}
+
 export async function desktopLootTab(req: Request, discordId: string, now = new Date()): Promise<DesktopLootTabDto> {
   const { servers, unavailable } = await serverAccess(req);
   const access = new LootAccess(discordId, servers);
@@ -247,25 +291,7 @@ export async function desktopLootTab(req: Request, discordId: string, now = new 
     const s = d.session;
     const seen = await access.seenIn(s);
     if (!seen) continue;
-    drafts.push({
-      sessionId: s.id,
-      guildId: s.guildId,
-      guildTag: await access.label(s.guildId),
-      eventId: s.eventId,
-      eventName: sessionName(access.eventOf(s.eventId), s),
-      myTurn: d.myTurn,
-      picksBeforeMe: d.picksBeforeMe,
-      round: d.round,
-      totalRounds: d.totalRounds,
-      itemsLeftCount: d.itemsLeft.length,
-      itemsLeft: d.itemsLeft.slice(0, TAB_DRAFT_ITEMS_MAX).map((i) => ({
-        itemId: i.id,
-        name: i.name,
-        quantity: i.quantity,
-        qualityLevel: i.qualityLevel ?? null,
-      })),
-      pickPath: `guilds/${s.guildId}/loot/sessions/${s.id}/pick`,
-    });
+    drafts.push(toDraftDto(d, await access.label(s.guildId), sessionName(access.eventOf(s.eventId), s)));
   }
 
   // 2. What I won this week

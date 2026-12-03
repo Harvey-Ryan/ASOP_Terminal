@@ -7,6 +7,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { desktopEventDays, type ApiResponse, type DesktopEventsDto } from '@dem/shared';
 import { requireDesktopToken } from '../../lib/desktopAuth.js';
+import { auditDesktopCall } from '../../lib/desktopWrites.js';
 import { assertModuleEnabled } from '../../lib/assertModuleEnabled.js';
 import { desktopEventsFor } from '../../lib/desktopEvents.js';
 import { deleteRsvp, deleteWaitlist, putRsvp, putWaitlist } from './events.js';
@@ -33,8 +34,17 @@ async function eventsModuleOn(req: Request, res: Response, next: NextFunction): 
   next();
 }
 
-const write = [requireDesktopToken('events:write'), eventsModuleOn];
-desktopEventsRouter.put('/guilds/:guildId/events/:eventId/rsvp', ...write, putRsvp);
-desktopEventsRouter.delete('/guilds/:guildId/events/:eventId/rsvp', ...write, deleteRsvp);
-desktopEventsRouter.put('/guilds/:guildId/events/:eventId/waitlist', ...write, putWaitlist);
-desktopEventsRouter.delete('/guilds/:guildId/events/:eventId/waitlist', ...write, deleteWaitlist);
+// Each attempt is also written to DesktopActionLog (overlay-tabs.md "Writes"), answers unchanged.
+const write = (action: string) => [
+  requireDesktopToken('events:write'),
+  auditDesktopCall(action, 'event', 'eventId'),
+  eventsModuleOn,
+];
+desktopEventsRouter.put('/guilds/:guildId/events/:eventId/rsvp', ...write('event.rsvp.put'), putRsvp);
+desktopEventsRouter.delete('/guilds/:guildId/events/:eventId/rsvp', ...write('event.rsvp.delete'), deleteRsvp);
+desktopEventsRouter.put('/guilds/:guildId/events/:eventId/waitlist', ...write('event.waitlist.put'), putWaitlist);
+desktopEventsRouter.delete(
+  '/guilds/:guildId/events/:eventId/waitlist',
+  ...write('event.waitlist.delete'),
+  deleteWaitlist,
+);

@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { ApiResponse, DesktopDeviceDto, PendingDeviceDto } from '@dem/shared';
+import type { ApiResponse, DesktopActionDto, DesktopDeviceDto, PendingDeviceDto } from '@dem/shared';
 
 const data = <T>(r: ApiResponse<T>) => r.data as T;
 
@@ -21,4 +21,5 @@ export const desktopApi = {
   setSharing: (hiddenGuildIds: string[]) => api.put<ApiResponse>('/me/blueprint-sharing', { hiddenGuildIds }),
   overlayPrefs: () => api.get<ApiResponse<OverlayPrefs>>('/me/overlay-prefs').then(data),
   setOverlayPrefs: (p: Partial<OverlayPrefs>) => api.put<ApiResponse>('/me/overlay-prefs', p),
+  actions: () => api.get<ApiResponse<DesktopActionDto[]>>('/me/desktop-actions').then(data),
 };

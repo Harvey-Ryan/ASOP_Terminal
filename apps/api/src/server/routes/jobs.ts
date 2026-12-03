@@ -9,8 +9,6 @@ import {
   JOB_EXPIRY_DAYS,
   JOB_LIMITS,
   JOB_TAKE_MESSAGES,
-  jobTakeProblem,
-  jobVisibleTo,
   parseJobInput,
   type ApiResponse,
   type JobDto,
@@ -20,29 +18,15 @@ import {
 } from '@dem/shared';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { prisma } from '../../lib/prisma.js';
-import { assertEventViewer } from '../../lib/assertEventViewer.js';
 import { assertGuildManager } from '../../lib/assertGuildManager.js';
-import { assertModuleEnabled } from '../../lib/assertModuleEnabled.js';
 import { triggerBot } from '../../lib/triggerBot.js';
+import { alliesOf, findVisibleJob, jobBoardRefusal, leaveJob, takeJob } from '../../lib/jobBoard.js';
 import { myJobRows } from '../../lib/desktopTabs/jobs.js';
 
 export const jobsRouter = Router();
 
 const withCrew = { crew: { orderBy: { id: 'asc' } } } as const;
 type JobRow = Prisma.JobGetPayload<{ include: typeof withCrew }>;
-
-/** Discord ids of the servers allied with this one. */
-async function alliesOf(discordGuildId: string): Promise<Set<string>> {
-  const guild = await prisma.guild.findUnique({ where: { guildId: discordGuildId }, select: { id: true } });
-  if (!guild) return new Set();
-  const links = await prisma.guildAlly.findMany({
-    where: { status: 'ACCEPTED', OR: [{ guildAId: guild.id }, { guildBId: guild.id }] },
-    select: { guildAId: true, guildBId: true },
-  });
-  const ids = links.map((l) => (l.guildAId === guild.id ? l.guildBId : l.guildAId));
-  const others = await prisma.guild.findMany({ where: { id: { in: ids } }, select: { guildId: true } });
-  return new Set(others.map((g) => g.guildId));
-}
 
 async function toDtos(rows: JobRow[]): Promise<JobDto[]> {
   const names = new Map(
@@ -77,11 +61,12 @@ async function toDtos(rows: JobRow[]): Promise<JobDto[]> {
 /** The signed-in person, if they can use the job board from this server (else answers 403/404). */
 async function boardUser(req: Request, res: Response) {
   const { guildId } = req.params as { guildId: string };
-  if (!(await assertEventViewer(req, guildId))) {
+  const refusal = await jobBoardRefusal(req, guildId);
+  if (refusal === 'forbidden') {
     res.status(403).json({ success: false, error: 'Forbidden' } satisfies ApiResponse);
     return null;
   }
-  if (!(await assertModuleEnabled(guildId, 'jobsEnabled'))) {
+  if (refusal === 'off') {
     res
       .status(404)
       .json({ success: false, error: 'The job board is switched off in this server.' } satisfies ApiResponse);
@@ -96,8 +81,8 @@ async function boardUser(req: Request, res: Response) {
 
 /** A job this server can see, or null (answered 404). */
 async function visibleJob(res: Response, guildId: string, jobId: string): Promise<JobRow | null> {
-  const job = await prisma.job.findUnique({ where: { id: jobId }, include: withCrew });
-  if (!job || !jobVisibleTo(job, guildId, job.visibility === 'ALLIES' ? await alliesOf(job.guildId) : new Set())) {
+  const job = await findVisibleJob(guildId, jobId);
+  if (!job) {
     res.status(404).json({ success: false, error: 'Job not found' } satisfies ApiResponse);
     return null;
   }
@@ -199,25 +184,11 @@ jobsRouter.post('/:guildId/jobs/:jobId/take', requireAuth, async (req, res) => {
   if (!me) return;
   const job = await visibleJob(res, me.guildId, String(req.params['jobId']));
   if (!job) return;
-  const problem = await prisma.$transaction(async (tx) => {
-    const [row] = await tx.$queryRaw<{ status: string; slots: number; posterId: string; expiresAt: Date }[]>`
-      SELECT status, slots, "posterId", "expiresAt" FROM "Job" WHERE id = ${job.id} FOR UPDATE`;
-    if (!row) return 'closed' as const;
-    const crew = await tx.jobCrew.findMany({ where: { jobId: job.id }, select: { userId: true } });
-    const why = jobTakeProblem(
-      { ...row, status: row.expiresAt < new Date() ? 'EXPIRED' : row.status },
-      crew,
-      me.userId,
-    );
-    if (why) return why;
-    await tx.jobCrew.create({ data: { jobId: job.id, userId: me.userId, username: me.name, guildId: me.guildId } });
-    return null;
-  });
+  const problem = await takeJob(job.id, me);
   if (problem) {
     res.status(409).json({ success: false, error: JOB_TAKE_MESSAGES[problem] } satisfies ApiResponse);
     return;
   }
-  triggerBot(`/trigger/job/${job.id}`, { taken: me.userId });
   await one(res, job.id);
 });
 
@@ -227,8 +198,7 @@ jobsRouter.post('/:guildId/jobs/:jobId/leave', requireAuth, async (req, res) => 
   if (!me) return;
   const job = await visibleJob(res, me.guildId, String(req.params['jobId']));
   if (!job) return;
-  await prisma.jobCrew.deleteMany({ where: { jobId: job.id, userId: me.userId } });
-  triggerBot(`/trigger/job/${job.id}`);
+  await leaveJob(job.id, me.userId, { notifyAlways: true });
   await one(res, job.id);
 });
 

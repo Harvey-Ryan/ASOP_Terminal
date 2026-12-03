@@ -180,3 +180,86 @@ export interface DesktopJobsTabDto extends DesktopTabMeta {
 export function desktopTabsOn(env: Record<string, string | undefined>): boolean {
   return env['DESKTOP_TABS'] === 'on';
 }
+
+// ── Writes (W1 take/leave a job, W2 pick on my draft turn) ───────────────────
+
+/** Whether the overlay writes are switched on (DESKTOP_WRITES=on), on top of their scopes. */
+export function desktopWritesOn(env: Record<string, string | undefined>): boolean {
+  return env['DESKTOP_WRITES'] === 'on';
+}
+
+/** The Idempotency-Key header every desktop write carries (desktop-tabs.json). */
+export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
+/** A repeat of a key within this long answers the first result and writes nothing. */
+export const DESKTOP_IDEMPOTENCY_MS = 24 * 60 * 60_000;
+/** At most this many writes a minute per device (token). */
+export const DESKTOP_WRITES_PER_MINUTE = 10;
+/** How long DesktopActionLog rows are kept. */
+export const DESKTOP_ACTION_LOG_DAYS = 90;
+
+/** The `code`s a desktop write can refuse with (ErrorEnvelope in desktop-tabs.json). */
+export type DesktopWriteCode =
+  | 'missing_scope'
+  | 'not_enabled'
+  | 'not_your_turn'
+  | 'job_full'
+  | 'already_taken'
+  | 'not_on_crew'
+  | 'gone'
+  | 'rate_limited'
+  | 'bad_request';
+
+/** WriteResult.data */
+export interface DesktopWriteResultDto {
+  serverNow: string;
+  /** The DesktopActionLog row id, shown to the person as "Ref" */
+  auditRef: string;
+  job?: DesktopJobRowDto;
+  draft?: DesktopDraftDto | null;
+}
+
+/** What a desktop app did as the person (GET /api/me/desktop-actions, the Desktop apps page). */
+export interface DesktopActionDto {
+  id: string;
+  at: string;
+  /** job.take, job.leave, loot.pick, event.rsvp.put, event.rsvp.delete, event.waitlist.put, event.waitlist.delete */
+  action: string;
+  /** 'ok', a refusal code, 'refused', 'error' or 'pending' */
+  result: string;
+  httpStatus: number;
+  /** The device's name, or null once it is gone */
+  device: string | null;
+  ref: string;
+}
+
+export const DESKTOP_ACTIONS_LISTED = 20;
+
+const ACTION_WORDS: Record<string, string> = {
+  'job.take': 'Took a job',
+  'job.leave': 'Left a job',
+  'loot.pick': 'Picked loot',
+  'event.rsvp.put': 'Signed up for an event',
+  'event.rsvp.delete': 'Left an event',
+  'event.waitlist.put': 'Joined a waitlist',
+  'event.waitlist.delete': 'Left a waitlist',
+};
+
+/** A DesktopActionLog action in words. */
+export const desktopActionWords = (action: string): string => ACTION_WORDS[action] ?? action;
+
+const RESULT_WORDS: Record<string, string> = {
+  ok: 'Done',
+  not_your_turn: 'Refused: not your turn',
+  job_full: 'Refused: the job was full',
+  already_taken: 'Refused: already taken',
+  not_on_crew: "Refused: you weren't on the crew",
+  gone: 'Refused: no longer there',
+  rate_limited: 'Refused: too many at once',
+  bad_request: 'Refused: bad request',
+  refused: 'Refused',
+  error: 'Failed (server error)',
+  pending: 'In progress',
+};
+
+/** A DesktopActionLog result in words. */
+export const desktopResultWords = (result: string): string => RESULT_WORDS[result] ?? `Refused (${result})`;
