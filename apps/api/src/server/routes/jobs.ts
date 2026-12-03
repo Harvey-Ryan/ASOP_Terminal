@@ -24,6 +24,7 @@ import { assertEventViewer } from '../../lib/assertEventViewer.js';
 import { assertGuildManager } from '../../lib/assertGuildManager.js';
 import { assertModuleEnabled } from '../../lib/assertModuleEnabled.js';
 import { triggerBot } from '../../lib/triggerBot.js';
+import { myJobRows } from '../../lib/desktopTabs/jobs.js';
 
 export const jobsRouter = Router();
 
@@ -114,12 +115,7 @@ jobsRouter.get('/:guildId/jobs', requireAuth, async (req, res) => {
   if (!me) return;
   const rows =
     req.query['view'] === 'mine'
-      ? await prisma.job.findMany({
-          where: { OR: [{ posterId: me.userId }, { crew: { some: { userId: me.userId } } }] },
-          orderBy: { createdAt: 'desc' },
-          take: 50,
-          include: withCrew,
-        })
+      ? await myJobRows(me.userId) // also the overlay's Jobs tab (lib/desktopTabs/jobs.ts)
       : await prisma.job.findMany({
           where: {
             status: 'OPEN',

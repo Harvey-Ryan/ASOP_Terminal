@@ -34,7 +34,7 @@ import { getGuildMemberList } from './discordRest.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 
-interface ServerAccess extends DesktopAccessDto {
+export interface ServerAccess extends DesktopAccessDto {
   /** Internal Guild.id */
   internalId: string;
 }
@@ -61,7 +61,8 @@ export function resetDesktopAccessCache(): void {
  * is set, so a busy Discord never shows someone as a plain member.
  */
 export async function serverAccess(req: Request): Promise<ServerAccessResult> {
-  const userId = req.desktop!.userId;
+  // The desktop token's person, or (the website's /api/me/glance reads) the signed-in one.
+  const userId = req.desktop?.userId ?? req.session.userId!;
   const hit = accessCache.get(userId);
   if (hit && Date.now() - hit.at < ACCESS_CACHE_MS) return hit.value;
 
@@ -102,6 +103,8 @@ export async function serverAccess(req: Request): Promise<ServerAccessResult> {
       modules: {
         events: await assertModuleEnabled(g.guildId, 'eventBotEnabled'),
         loot: await assertModuleEnabled(g.guildId, 'lootEnabled'),
+        jobs: await assertModuleEnabled(g.guildId, 'jobsEnabled'),
+        market: await assertModuleEnabled(g.guildId, 'exchangeEnabled'),
       },
     });
   }
@@ -114,8 +117,8 @@ export async function serverAccess(req: Request): Promise<ServerAccessResult> {
 export const publicAccess = (a: ServerAccess[]): DesktopAccessDto[] =>
   a.map(({ guildId, name, tag, tier, modules }) => ({ guildId, name, tag, tier, modules }));
 
-const canView = (s: { tier: DesktopTier }) => s.tier !== 'member';
-const canHandOut = (s: ServerAccess) => s.tier === 'manager' || s.tier === 'creator';
+export const canView = (s: { tier: DesktopTier }) => s.tier !== 'member';
+export const canHandOut = (s: { tier: DesktopTier }) => s.tier === 'manager' || s.tier === 'creator';
 
 /**
  * Which RSI handle the reader sees for a player (the maintainer's rule, kept

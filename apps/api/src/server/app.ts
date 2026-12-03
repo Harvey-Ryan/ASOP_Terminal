@@ -49,6 +49,7 @@ import { myDataRouter } from './routes/myData.js';
 import { assistantRouter } from './routes/assistant.js';
 import { desktopRouter } from './routes/desktop.js';
 import { desktopLinkRouter } from './routes/desktopLink.js';
+import { glanceRouter } from './routes/desktopTabs.js';
 import { logRequest, normalizePath, deriveModule, extractGuildId, requestLoggingOn } from '../lib/requestLogger.js';
 import type { ApiResponse } from '@dem/shared';
 import { discordBusyAsServiceUnavailable } from '../lib/memberRoles.js';
@@ -314,6 +315,7 @@ export function createServer(): express.Express {
 
   app.use('/api/auth', authRouter);
   app.use('/api', desktopLinkRouter);
+  app.use('/api/me/glance', glanceRouter);
   app.use('/api/guilds', eventsRouter);
   app.use('/api/guilds', imagesRouter);
   app.use('/api/guilds', settingsRouter);

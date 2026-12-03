@@ -16,6 +16,9 @@ export const DESKTOP_SCOPES = [
   'loot:read',
   'presence:read',
   'presence:write',
+  // Overlay tabs (reads): Trades and Jobs (Loot uses loot:read). docs/features/desktop/overlay-tabs.md
+  'market:read',
+  'jobs:read',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 
@@ -463,8 +466,8 @@ export interface DesktopAccessDto {
   /** Short server label (ally tag, else name) */
   tag: string;
   tier: DesktopTier;
-  /** Whether the server has the Event Bot and Loot modules on */
-  modules: { events: boolean; loot: boolean };
+  /** Whether the server has the Event Bot, Loot, Job Board and Marketplace modules on */
+  modules: { events: boolean; loot: boolean; jobs: boolean; market: boolean };
 }
 
 export interface DesktopMeDto {
