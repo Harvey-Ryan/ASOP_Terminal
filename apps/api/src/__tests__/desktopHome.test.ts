@@ -195,7 +195,7 @@ describe('GET /me access', () => {
       name: 'Host',
       tag: 'HST',
       tier,
-      modules: { events: true, loot: true },
+      modules: { events: true, loot: true, jobs: true, market: true },
     });
     expect(await access(w.mgr)).toEqual([hostRow('manager')]);
     expect(await access(w.officer)).toEqual([hostRow('creator')]);

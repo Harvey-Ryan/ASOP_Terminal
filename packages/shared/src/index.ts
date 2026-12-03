@@ -967,3 +967,4 @@ export * from './corrections.js';
 export * from './assistant.js';
 export * from './refinery.js';
 export * from './desktop.js';
+export * from './desktopTabs.js';

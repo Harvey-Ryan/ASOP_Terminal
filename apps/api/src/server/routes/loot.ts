@@ -16,6 +16,7 @@ import { assertEventCreator } from '../../lib/assertEventCreator.js';
 import { assertLootDraftCreator } from '../../lib/assertLootDraftCreator.js';
 import { assertModuleEnabled } from '../../lib/assertModuleEnabled.js';
 import { triggerBot } from '../../lib/triggerBot.js';
+import { mySnakeDrafts } from '../../lib/desktopTabs/loot.js';
 
 /**
  * Marks a loot session completed and tells the bot: results go to the event's
@@ -159,20 +160,11 @@ lootRouter.get('/loot/my-picks', requireAuth, async (req, res) => {
 
   const picks: MyPickDto[] = [];
 
-  // ── Snake draft sessions (any) ─────────────────────────────────────────────
-  const snakeSessions = await prisma.lootSession.findMany({
-    where: { method: 'SNAKE_DRAFT', status: 'OPEN' },
-    include: { items: { include: { assignments: true } } },
-  });
-
-  for (const session of snakeSessions) {
-    const draftOrder: string[] = JSON.parse(session.draftOrder);
-    if (!draftOrder.includes(dbUser.discordId)) continue;
-
-    const totalUnassigned = session.items.filter((i) => i.assignments.length === 0).length;
-    if (session.items.length > 0 && totalUnassigned === 0) continue;
-
-    const isMyTurn = currentSnakePicker(session) === dbUser.discordId;
+  // ── Snake draft sessions (any): the same list as the overlay's Loot tab (lib/desktopTabs/loot.ts) ──
+  for (const draft of await mySnakeDrafts(dbUser.discordId)) {
+    const { session } = draft;
+    const totalUnassigned = draft.itemsLeft.length;
+    const isMyTurn = draft.myTurn;
 
     const [event, guild] = await Promise.all([
       session.eventId ? prisma.event.findUnique({ where: { id: session.eventId }, select: { name: true } }) : null,
