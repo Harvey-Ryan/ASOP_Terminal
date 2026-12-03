@@ -12,6 +12,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   auth_failed: 'Authentication failed. Please try again.',
   session_error: 'Session error. Please try again.',
   no_code: 'OAuth code missing. Please try again.',
+  // One login (v1.70.0): "Open on website" from ASOP Overlay.
+  desktop_link_expired: 'That link from ASOP Overlay timed out. Sign in here, or open it from the app again.',
+  desktop_link_used: 'That link from ASOP Overlay was already used. Sign in here, or open it from the app again.',
+  desktop_link_invalid: "That link from ASOP Overlay didn't work. Sign in here, or open it from the app again.",
+  desktop_link_signed_out: 'ASOP Overlay on that PC is signed out. Sign in here, and sign in again in the app.',
 };
 
 export function LoginPage() {

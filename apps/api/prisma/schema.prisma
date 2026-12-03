@@ -1735,9 +1735,29 @@ model DesktopToken {
   lastUsedAt DateTime  @default(now())
   revokedAt  DateTime?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  webLinks DesktopWebLink[]
 
   @@index([userId])
+}
+
+/// One login (v1.70.0): a one-time link a desktop app opens so the browser
+/// lands on the website signed in as the app's person (POST /api/desktop/web-link,
+/// GET /api/auth/desktop-link). Works once, for WEB_LINK_TTL_MS; only the code's
+/// SHA-256 is kept. Goes with its device (signed out or forgotten).
+model DesktopWebLink {
+  id        String    @id @default(cuid())
+  codeHash  String    @unique
+  tokenId   String
+  /// /dashboard… or /tools… (safeReturnPath)
+  path      String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  token DesktopToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@index([tokenId])
 }
 
 /// A sign-in code a desktop app is showing, waiting for its person to approve it

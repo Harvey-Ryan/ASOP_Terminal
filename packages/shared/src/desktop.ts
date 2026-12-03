@@ -22,8 +22,29 @@ export const DESKTOP_SCOPES = [
   // Overlay tabs (writes): take/leave a job, pick on my snake-draft turn. Also need DESKTOP_WRITES=on.
   'jobs:write',
   'loot:write',
+  // One login (v1.70.0): the app's "Open on website" links arrive signed in. Also needs DESKTOP_WEB_LINK=on.
+  'web:link',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
+
+// ── One login: from the app to the website (docs/features/desktop/desktop-link.md) ──
+
+/** Whether the app may open the website signed in (DESKTOP_WEB_LINK=on). */
+export function desktopWebLinkOn(env: Record<string, string | undefined>): boolean {
+  return env['DESKTOP_WEB_LINK'] === 'on';
+}
+/** How long a one-time website sign-in link works. */
+export const WEB_LINK_TTL_MS = 60_000;
+/** At most this many unused links per device at once (older unused ones are dropped). */
+export const MAX_WEB_LINKS_PER_DEVICE = 5;
+/** POST /api/desktop/web-link answer: the app builds the address itself from the code. */
+export interface DesktopWebLinkDto {
+  /** One-time code for GET /api/auth/desktop-link?code=… */
+  code: string;
+  /** Where the browser lands, as accepted (a /dashboard or /tools path). */
+  path: string;
+  expiresAt: string;
+}
 
 /** How long a sign-in code shown in the app stays valid. */
 export const DEVICE_CODE_TTL_MS = 10 * 60_000;

@@ -90,6 +90,17 @@ async function world() {
       storedResponse: { success: true },
     },
   });
+  // v1.70.0: a signed-in device and a one-time website link it asked for.
+  await prisma.desktopToken.create({
+    data: {
+      userId: user.id,
+      tokenHash: 'hash-of-rooks-device',
+      label: "Rook's PC",
+      webLinks: {
+        create: { codeHash: 'hash-of-a-web-link', path: '/dashboard/jobs', expiresAt: new Date(Date.now() + 60_000) },
+      },
+    },
+  });
   // v1.56.0: assistant counts, a flagged question and the privacy notice.
   await prisma.aiUsage.create({
     data: {
@@ -227,6 +238,10 @@ describe('your data', () => {
     expect(data.corrections.confirmed).toHaveLength(1);
     expect(data.corrections.dataReviewerSince).not.toBeNull();
     expect(data.desktopApps.inGamePresence).toMatchObject({ sharing: true, inGame: true });
+    expect(data.desktopApps.devices).toEqual([
+      expect.objectContaining({ label: "Rook's PC", webLinks: [expect.objectContaining({ path: '/dashboard/jobs' })] }),
+    ]);
+    expect(res.text).not.toMatch(/hash-of-/);
     expect(data.desktopApps.actionsFromYourApps).toEqual([
       expect.objectContaining({ action: 'job.take', targetId: 'job1', result: 'ok', ref: 'REF123' }),
     ]);
@@ -263,6 +278,8 @@ describe('your data', () => {
     expect(await prisma.wikeloProgress.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.desktopPresence.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.desktopActionLog.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.desktopToken.count({ where: { userId: w.user.id } })).toBe(0);
+    expect(await prisma.desktopWebLink.count({ where: { codeHash: 'hash-of-a-web-link' } })).toBe(0);
     expect(await prisma.aiUsage.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.aiFlag.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.aiNoticeSeen.count({ where: { discordId: d } })).toBe(0);
