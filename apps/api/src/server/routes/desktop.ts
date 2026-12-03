@@ -171,10 +171,17 @@ desktopRouter.post('/device/token', async (req: Request, res: Response) => {
 desktopRouter.get('/me', requireDesktopToken(), async (req: Request, res: Response) => {
   const d = req.desktop!;
   try {
-    const access = publicAccess(await serverAccess(req));
+    const { servers, unavailable } = await serverAccess(req);
     res.json({
       success: true,
-      data: { discordId: d.discordId, username: d.username, deviceId: d.tokenId, scopes: d.scopes, access },
+      data: {
+        discordId: d.discordId,
+        username: d.username,
+        deviceId: d.tokenId,
+        scopes: d.scopes,
+        access: publicAccess(servers),
+        serversUnavailable: unavailable,
+      },
     } satisfies ApiResponse<DesktopMeDto>);
   } catch (err) {
     console.error('[GET desktop/me] error:', err);

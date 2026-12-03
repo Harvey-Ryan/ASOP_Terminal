@@ -472,8 +472,10 @@ export interface DesktopMeDto {
   username: string;
   deviceId: string;
   scopes: DesktopScope[];
-  /** Every ASOP server of the person's; empty when Discord couldn't list their servers */
+  /** The person's ASOP servers whose tier is known */
   access: DesktopAccessDto[];
+  /** Discord couldn't list the person's servers, or say their roles in some: those aren't in `access` */
+  serversUnavailable: boolean;
 }
 
 export const DESKTOP_LOOT_DEFAULT_DAYS = 7;
@@ -521,6 +523,8 @@ export interface DesktopLootRecentDto {
   serverNow: string;
   /** The person's ASOP servers left out: no viewer role there, or Loot is off */
   hiddenGuilds: number;
+  /** Discord couldn't list the person's servers or say their roles in some, so rows may be missing */
+  serversUnavailable: boolean;
   /** Newest first */
   rolls: DesktopLootRollDto[];
 }
@@ -552,7 +556,7 @@ export interface DesktopPresencePlayerDto {
   discordId: string;
   /** Their name in a server you share (nickname, else Discord name) */
   username: string;
-  /** Their RSI handle as verified in a server you share, else the one on their ASOP profile */
+  /** Their RSI handle as verified in a server you share; null when none is verified (the profile handle is never used) */
   rsiHandle: string | null;
   /** Your servers they're in (tags) */
   guildTags: string[];
@@ -565,6 +569,8 @@ export interface DesktopPresenceDto {
   serverNow: string;
   /** The person's ASOP servers left out: no viewer role there */
   hiddenGuilds: number;
+  /** Discord couldn't list the person's servers, say their roles, or list a server's members: players may be missing */
+  serversUnavailable: boolean;
   me: { sharing: boolean; inGame: boolean };
   players: DesktopPresencePlayerDto[];
 }

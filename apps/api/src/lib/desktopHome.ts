@@ -29,7 +29,7 @@ import { assertGuildManager } from './assertGuildManager.js';
 import { assertEventCreator } from './assertEventCreator.js';
 import { assertEventViewer } from './assertEventViewer.js';
 import { assertModuleEnabled } from './assertModuleEnabled.js';
-import { getUserGuilds } from './userGuilds.js';
+import { getUserGuilds, GuildsUnavailableError } from './userGuilds.js';
 import { getGuildMemberList } from './discordRest.js';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -39,21 +39,48 @@ interface ServerAccess extends DesktopAccessDto {
   internalId: string;
 }
 
-/** The person's ASOP servers with their tier in each; [] when Discord can't list their servers. */
-export async function serverAccess(req: Request): Promise<ServerAccess[]> {
+export interface ServerAccessResult {
+  servers: ServerAccess[];
+  /** Discord couldn't list the person's servers, or couldn't say their roles in some (those are left out) */
+  unavailable: boolean;
+}
+
+/** Answers kept a short while per person: the app polls presence every 30 s. */
+const ACCESS_CACHE_MS = 30_000;
+const accessCache = new Map<string, { at: number; value: ServerAccessResult }>();
+
+/** For tests: forget cached tiers. */
+export function resetDesktopAccessCache(): void {
+  accessCache.clear();
+}
+
+/**
+ * The person's ASOP servers with their tier in each. A tier is never guessed:
+ * when Discord was busy while checking a server's roles (req.discordUnavailable)
+ * and the person isn't its manager, the server is left out and `unavailable`
+ * is set, so a busy Discord never shows someone as a plain member.
+ */
+export async function serverAccess(req: Request): Promise<ServerAccessResult> {
+  const userId = req.desktop!.userId;
+  const hit = accessCache.get(userId);
+  if (hit && Date.now() - hit.at < ACCESS_CACHE_MS) return hit.value;
+
   let mine: { id: string }[];
   try {
-    mine = await getUserGuilds(req.desktop!.userId, 30 * 60_000);
-  } catch {
-    return [];
+    mine = await getUserGuilds(userId, 30 * 60_000);
+  } catch (err) {
+    if (err instanceof GuildsUnavailableError) return { servers: [], unavailable: true };
+    throw err;
   }
   const known = await prisma.guild.findMany({
     where: { guildId: { in: mine.map((g) => g.id) } },
     select: { id: true, guildId: true, name: true, settings: { select: { allianceTag: true } } },
     orderBy: { name: 'asc' },
   });
-  const out: ServerAccess[] = [];
+  const servers: ServerAccess[] = [];
+  let unavailable = false;
   for (const g of known) {
+    req.discordUnavailable = false;
     // Highest first; each check also passes for the tiers above it.
     const tier: DesktopTier = (await assertGuildManager(req, g.guildId))
       ? 'manager'
@@ -62,7 +89,11 @@ export async function serverAccess(req: Request): Promise<ServerAccess[]> {
         : (await assertEventViewer(req, g.guildId))
           ? 'viewer'
           : 'member';
-    out.push({
+    if (req.discordUnavailable && tier !== 'manager') {
+      unavailable = true; // a higher tier couldn't be ruled out
+      continue;
+    }
+    servers.push({
       guildId: g.guildId,
       internalId: g.id,
       name: g.name,
@@ -74,14 +105,35 @@ export async function serverAccess(req: Request): Promise<ServerAccess[]> {
       },
     });
   }
-  return out;
+  req.discordUnavailable = false;
+  const value = { servers, unavailable };
+  if (!unavailable) accessCache.set(userId, { at: Date.now(), value });
+  return value;
 }
 
 export const publicAccess = (a: ServerAccess[]): DesktopAccessDto[] =>
   a.map(({ guildId, name, tag, tier, modules }) => ({ guildId, name, tag, tier, modules }));
 
-const canView = (s: ServerAccess) => s.tier !== 'member';
+const canView = (s: { tier: DesktopTier }) => s.tier !== 'member';
 const canHandOut = (s: ServerAccess) => s.tier === 'manager' || s.tier === 'creator';
+
+/**
+ * Which RSI handle the reader sees for a player (the maintainer's rule, kept
+ * here so it's easy to change): the player's verified handle in a server both
+ * share, shown to anyone who can see the list there; never the unverified
+ * profile handle (User.rsiHandle). `shared` are servers where the reader is a viewer.
+ */
+export function rsiHandleFor(
+  shared: readonly { internalId: string; tier: DesktopTier }[],
+  verified: readonly { guildId: string; rsiHandle: string | null }[],
+): string | null {
+  for (const s of shared) {
+    if (!canView(s)) continue;
+    const v = verified.find((m) => m.guildId === s.internalId && m.rsiHandle);
+    if (v) return v.rsiHandle;
+  }
+  return null;
+}
 
 // ── Loot ──────────────────────────────────────────────────────────────────────
 
@@ -92,11 +144,15 @@ export async function desktopLootFor(
   now = new Date(),
 ): Promise<DesktopLootRecentDto> {
   const me = req.desktop!.discordId;
-  const servers = await serverAccess(req);
+  const { servers, unavailable } = await serverAccess(req);
   const visible = servers.filter((s) => canView(s) && s.modules.loot);
   const byDiscord = new Map(visible.map((s) => [s.guildId, s]));
   const byInternal = new Map(visible.map((s) => [s.internalId, s]));
-  const base = { serverNow: now.toISOString(), hiddenGuilds: servers.length - visible.length };
+  const base = {
+    serverNow: now.toISOString(),
+    hiddenGuilds: servers.length - visible.length,
+    serversUnavailable: unavailable,
+  };
   if (!visible.length) return { ...base, rolls: [] };
 
   // Events shared into a visible server (accepted): their loot is viewable there (lootAccess.ts).
@@ -175,12 +231,13 @@ const meOf = (row: { sharing: boolean; inGame: boolean } | null) => ({
 });
 
 export async function desktopPresenceFor(req: Request, now = new Date()): Promise<DesktopPresenceDto> {
-  const servers = await serverAccess(req);
-  const visible = servers.filter(canView);
+  const access = await serverAccess(req);
+  const visible = access.servers.filter(canView);
   const mine = await prisma.desktopPresence.findUnique({ where: { discordId: req.desktop!.discordId } });
   const base = {
     serverNow: now.toISOString(),
-    hiddenGuilds: servers.length - visible.length,
+    hiddenGuilds: access.servers.length - visible.length,
+    serversUnavailable: access.unavailable,
     me: meOf(mine),
   };
 
@@ -192,44 +249,48 @@ export async function desktopPresenceFor(req: Request, now = new Date()): Promis
   if (!live.length || !visible.length) return { ...base, players: [] };
 
   const liveIds = new Set(live.map((r) => r.discordId));
-  const found = new Map<string, { name: string; tags: string[]; servers: string[] }>();
+  const found = new Map<string, { name: string; tags: string[]; servers: ServerAccess[] }>();
+  let listsMissing = 0;
   for (const s of visible) {
-    // Who is in the server, from Discord (cached 10 min); skipped while Discord can't answer.
+    // Who is in the server, from Discord (cached 10 min). null = Discord couldn't
+    // answer; a list cut short after its first page can't be told apart here.
     const members = await getGuildMemberList(s.guildId);
-    if (!members) continue;
+    if (!members) {
+      listsMissing++;
+      continue;
+    }
     for (const id of liveIds) {
       if (!members.has(id)) continue;
       const f = found.get(id) ?? { name: members.get(id)!, tags: [], servers: [] };
       f.tags.push(s.tag);
-      f.servers.push(s.internalId);
+      f.servers.push(s);
       found.set(id, f);
     }
   }
+  if (listsMissing > 0) base.serversUnavailable = true;
   if (!found.size) return { ...base, players: [] };
 
-  const users = await prisma.user.findMany({
-    where: { discordId: { in: [...found.keys()] } },
-    select: {
-      discordId: true,
-      rsiHandle: true,
-      guildMembers: {
-        where: { rsiVerified: true, rsiHandle: { not: null } },
-        select: { guildId: true, rsiHandle: true },
-      },
+  const verified = await prisma.guildMember.findMany({
+    where: {
+      user: { discordId: { in: [...found.keys()] } },
+      guildId: { in: visible.map((s) => s.internalId) },
+      rsiVerified: true,
+      rsiHandle: { not: null },
     },
+    select: { guildId: true, rsiHandle: true, user: { select: { discordId: true } } },
   });
-  const userOf = new Map(users.map((u) => [u.discordId, u]));
 
   const players: DesktopPresencePlayerDto[] = live
     .filter((r) => found.has(r.discordId))
     .map((r) => {
       const f = found.get(r.discordId)!;
-      const u = userOf.get(r.discordId);
-      const verified = u?.guildMembers.find((m) => f.servers.includes(m.guildId))?.rsiHandle ?? null;
       return {
         discordId: r.discordId,
         username: f.name,
-        rsiHandle: verified ?? u?.rsiHandle ?? null,
+        rsiHandle: rsiHandleFor(
+          f.servers,
+          verified.filter((v) => v.user.discordId === r.discordId),
+        ),
         guildTags: f.tags,
         since: r.since?.toISOString() ?? null,
         lastSeen: r.lastSeen.toISOString(),

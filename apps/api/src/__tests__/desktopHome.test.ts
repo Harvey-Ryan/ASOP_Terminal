@@ -9,6 +9,7 @@ import { createServer } from '../server/app.js';
 import { resetDiscordRest } from '../lib/discordRest.js';
 import { resetUserGuilds } from '../lib/userGuilds.js';
 import { sha256 } from '../lib/desktopAuth.js';
+import { resetDesktopAccessCache } from '../lib/desktopHome.js';
 import { createUser, createGuild, createGuildSettings, createEvent } from './factories.js';
 
 const app = createServer();
@@ -19,6 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetDiscordRest();
   resetUserGuilds();
+  resetDesktopAccessCache();
 });
 
 let n = 0;
@@ -53,7 +55,9 @@ const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 /** Fake Discord: who is in which server with which roles (and display name), and who manages it. */
 type Servers = Record<string, { members: Record<string, string[]>; managers?: string[] }>;
-function fakeDiscord(servers: Servers, names: Record<string, string> = {}) {
+/** `busy`: servers whose member lookups and lists fail (Discord 500); `busyLists`: only their member lists. */
+type Busy = { busy?: string[]; busyLists?: string[] };
+function fakeDiscord(servers: Servers, names: Record<string, string> = {}, opts: Busy = {}) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -74,6 +78,9 @@ function fakeDiscord(servers: Servers, names: Record<string, string> = {}) {
             })),
         );
       }
+      const g = /\/guilds\/([^/]+)\/members/.exec(u)?.[1];
+      if (g && opts.busy?.includes(g)) return new Response('{}', { status: 500 });
+      if (g && opts.busyLists?.includes(g) && u.includes('/members?')) return new Response('{}', { status: 500 });
       const one = /\/guilds\/([^/]+)\/members\/([^/?]+)$/.exec(u);
       if (one) {
         const roles = servers[one[1]!]?.members[one[2]!];
@@ -98,7 +105,7 @@ function fakeDiscord(servers: Servers, names: Record<string, string> = {}) {
  * event with (viewer a-view, creator a-off); L has Loot off; N has no viewer
  * or creator roles at all.
  */
-async function world() {
+async function world(busy: Busy = {}) {
   const H = await createGuild({ name: 'Host' });
   const A = await createGuild({ name: 'Ally' });
   const L = await createGuild({ name: 'Loot off' });
@@ -134,7 +141,7 @@ async function world() {
   const names = Object.fromEntries(
     [mgr, officer, viewer, plain, ally, allyOfficer, both, stranger].map((p) => [p.id, p.name]),
   );
-  fakeDiscord(servers, names);
+  fakeDiscord(servers, names, busy);
   return { H, A, L, N, mgr, officer, viewer, plain, ally, allyOfficer, both, stranger };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -200,6 +207,48 @@ describe('GET /me access', () => {
     ]);
     // No viewer or creator roles set: everyone there is a member.
     expect((await access(w.stranger)).map((a) => a.tier)).toEqual(['member']);
+  });
+});
+
+describe('busy Discord never shows a wrong tier', () => {
+  it('leaves out a server whose roles could not be read, and says so', async () => {
+    const H0 = { busy: [] as string[] };
+    const w = await world(H0);
+    H0.busy.push(w.H.guildId); // the fake reads the list on every call
+    const me = async (p: Person) =>
+      (
+        await request(app)
+          .get('/api/desktop/me')
+          .set(auth(await linkDevice(p)))
+          .expect(200)
+      ).body.data as {
+        access: DesktopAccessDto[];
+        serversUnavailable: boolean;
+      };
+    // Plain and the viewer can't be checked in H: not reported as members.
+    expect(await me(w.plain)).toMatchObject({ access: [], serversUnavailable: true });
+    // Both: H unknown, L still known.
+    const b = await me(w.both);
+    expect(b.access.map((a) => a.name)).toEqual(['Loot off']);
+    expect(b.serversUnavailable).toBe(true);
+    // The manager comes from the server list, not roles: still known.
+    expect(await me(w.mgr)).toMatchObject({ access: [{ tier: 'manager' }], serversUnavailable: false });
+    // Loot and presence say so too, without counting H as hidden.
+    const tv = await linkDevice(w.viewer);
+    expect(await loot(tv)).toMatchObject({ rolls: [], hiddenGuilds: 0, serversUnavailable: true });
+    expect(await presence(tv)).toMatchObject({ players: [], hiddenGuilds: 0, serversUnavailable: true });
+  });
+
+  it('counts a server whose member list could not be read in presence', async () => {
+    const opts = { busyLists: [] as string[] };
+    const w = await world(opts);
+    const tm = await linkDevice(w.mgr);
+    await beat(await linkDevice(w.viewer), { inGame: true, sharing: true }).expect(200);
+    expect(await presence(tm)).toMatchObject({ serversUnavailable: false, players: [{ username: 'Viewer' }] });
+    resetDiscordRest();
+    resetDesktopAccessCache();
+    opts.busyLists.push(w.H.guildId);
+    expect(await presence(tm)).toMatchObject({ serversUnavailable: true, players: [] });
   });
 });
 
@@ -360,6 +409,28 @@ describe('presence', () => {
 
     await beat(tv, { inGame: 'yes', sharing: true }).expect(400);
     await beat(tv, {}).expect(400);
+  });
+});
+
+describe('RSI handles in presence', () => {
+  it('shows a verified handle from a shared server to anyone who can see the list, never the profile handle', async () => {
+    const w = await world();
+    const member = (p: Person, guildId: string, rsiHandle: string, rsiVerified = true) =>
+      prisma.guildMember.create({ data: { userId: p.user.id, guildId, rsiHandle, rsiVerified } });
+    await member(w.viewer, w.H.id, 'Viewer_SC');
+    await member(w.officer, w.H.id, 'Officer_SC', false); // not verified
+    await member(w.plain, w.A.id, 'Plain_SC'); // verified, but in a server the readers don't share
+    await prisma.user.update({ where: { id: w.plain.user.id }, data: { rsiHandle: 'Plain_Profile' } });
+    for (const p of [w.viewer, w.officer, w.plain]) await beat(await linkDevice(p), { inGame: true, sharing: true });
+
+    for (const reader of [w.mgr, w.viewer, w.both]) {
+      const d = await presence(await linkDevice(reader));
+      expect(d.players.map((p) => [p.username, p.rsiHandle])).toEqual([
+        ['Officer', null],
+        ['Plain', null],
+        ['Viewer', 'Viewer_SC'],
+      ]);
+    }
   });
 });
 

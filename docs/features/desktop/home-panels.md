@@ -13,7 +13,13 @@
   (`assertGuildManager`), `creator` (`assertEventCreator`), `viewer`
   (`assertEventViewer`) or `member`, and `modules: { events, loot }`
   (`assertModuleEnabled`, so hidden modules count as off). Never
-  `GuildMember.role`. Empty when Discord can't list their servers.
+  `GuildMember.role`. A tier is never guessed: when Discord can't list their
+  servers (`GuildsUnavailableError`; other errors fail the request), or was
+  busy while checking their roles in a server (`req.discordUnavailable`) and
+  they aren't its manager, that server is left out and
+  `serversUnavailable: true` (same meaning as `/events`). All three answers
+  carry `serversUnavailable`. `serverAccess` is kept 30 s per person (only
+  complete answers), since presence is polled.
 - `GET /api/desktop/loot/recent?days=7&limit=20` (at most 30 days, 50 rows,
   `desktopLootDays` / `desktopLootLimit`): awards newest first in servers
   where the person is a viewer and Loot is on, plus loot of events shared
@@ -36,13 +42,18 @@
   the last 180 s (`presenceLive`, `PRESENCE_TTL_MS`), who are in a server
   where the reader is a viewer. Who is in a server comes from Discord's
   member list (`getGuildMemberList`, like the fleet); a server whose list
-  Discord can't give right now is skipped. `username` is their name there,
-  `rsiHandle` their verified handle in a shared server, else their profile's;
-  `guildTags` the reader's servers they're in. The reader's own row shows
+  Discord can't give right now is skipped and sets `serversUnavailable` (a
+  list cut short after its first page can't be told apart and isn't
+  flagged). `username` is their name there, `guildTags` the reader's servers
+  they're in. `rsiHandle` is their handle as verified in a server both share
+  (`GuildMember.rsiVerified`), shown to anyone who can see the list; the
+  unverified profile handle (`User.rsiHandle`) is never shown. The rule is
+  `rsiHandleFor` in `lib/desktopHome.ts`. The reader's own row shows
   too, and `me` says what they're sharing. `hiddenGuilds` counts the
   reader's servers without a viewer role.
 - Your data: the presence row is exported (`desktopApps.inGamePresence`) and
   deleted.
-- Tests: `desktopHome.test.ts` (tiers, loot rows and `delivered` per tier,
-  Loot off, shares, presence opt-in/out, the 180 s rule, viewer-only,
-  debounce, old tokens, Your data).
+- Tests: `desktopHome.test.ts` (tiers, tiers with Discord busy, loot rows
+  and `delivered` per tier, Loot off, shares, presence opt-in/out, the 180 s
+  rule, viewer-only, unreadable member lists, RSI handles, debounce, old
+  tokens, Your data).
