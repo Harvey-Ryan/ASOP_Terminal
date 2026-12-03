@@ -266,7 +266,8 @@ export async function exportMyData(userId: string) {
       where: { discordId: d },
       select: { sharing: true, inGame: true, since: true, lastSeen: true },
     }),
-    // Overlay tabs (writes): what their apps did as them (90 days).
+    // Overlay tabs (writes): what their apps did as them (90 days). The stored answers (24 h, for
+    // replaying a repeated key) aren't exported: they can name other people, and are cleared after a day.
     prisma.desktopActionLog.findMany({
       where: { discordId: d },
       orderBy: { createdAt: 'asc' },

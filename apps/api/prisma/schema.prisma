@@ -1837,7 +1837,8 @@ model DesktopPresence {
 /// (take/leave a job, pick on their draft turn, event sign-ups), refusals
 /// included, listed to them on the Desktop apps page. A desktop write's
 /// Idempotency-Key is kept with the answer it got, so a repeat within 24 h
-/// gets the same answer and writes nothing (lib/desktopWrites.ts). Kept 90
+/// gets the same answer and writes nothing (lib/desktopWrites.ts); after
+/// 24 h both are cleared (the answer can name other people). Rows are kept 90
 /// days; in Your data export and delete.
 model DesktopActionLog {
   id             String   @id @default(cuid())
@@ -1857,7 +1858,8 @@ model DesktopActionLog {
   /// The request's ref (X-Request-Id), as shown to people in error messages
   ref            String
   idempotencyKey String?
-  /// The answer sent (its JSON text, as a JSON string), replayed byte for byte for a repeated Idempotency-Key
+  /// The answer sent (its JSON text, as a JSON string), replayed byte for byte for a repeated Idempotency-Key.
+  /// Kept 24 h, then cleared with the key (it can hold other people's names: a job's crew, a draft's items).
   storedResponse Json?
   createdAt      DateTime @default(now())
 

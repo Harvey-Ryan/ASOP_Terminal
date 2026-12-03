@@ -3,7 +3,7 @@
   "info": {
     "title": "ASOP overlay tabs (desktop + website glance reads, approved writes)",
     "version": "1.0.0",
-    "description": "One read endpoint per area, used by the ASOP Overlay (bearer token, /api/desktop)\nand the website (session cookie, /api/me/glance). Both mounts run the same handler\nand return the same schema. Contract tests: apps/api (every response validated\nagainst this file), apps/web (types generated from it), smart-citizen-ASOP pytest\n(the app's parsers read these examples).\n\nReads are off unless DESKTOP_TABS=on (404 {code: \"not_enabled\"}). Every answer\ncarries serverNow, serversUnavailable and hiddenGuilds.\n\nWrites (approved by Ryan 2026-12-03: W1 jobs take/leave, W2 self-pick on my\nsnake-draft turn) each have their own scope, need an Idempotency-Key header, run\nthe website's own handler, and write one DesktopActionLog row per attempt.\n"
+    "description": "One read endpoint per area, used by the ASOP Overlay (bearer token, /api/desktop)\nand the website (session cookie, /api/me/glance). Both mounts run the same handler\nand return the same schema. Contract tests: apps/api (every response validated\nagainst this file), apps/web (types generated from it), smart-citizen-ASOP pytest\n(the app's parsers read these examples).\n\nReads are off unless DESKTOP_TABS=on (404 {code: \"not_enabled\"}). Every answer\ncarries serverNow, serversUnavailable and hiddenGuilds.\n\nWrites (approved by Ryan 2026-12-03: W1 jobs take/leave, W2 self-pick on my\nsnake-draft turn) are off unless DESKTOP_WRITES=on and DESKTOP_TABS=on, each have\ntheir own scope, need an Idempotency-Key header, run the website's own code, and\nwrite one DesktopActionLog row per attempt.\n"
   },
   "servers": [
     {
@@ -36,7 +36,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": true,
-        "description": "8 to 64 characters [A-Za-z0-9-]; a repeat within 24 h answers the first result and writes nothing.",
+        "description": "8 to 64 characters [A-Za-z0-9-]; a repeat within 24 h answers the first result and writes nothing. The same key for a different change is 400 bad_request. A repeat sent while the first is still running waits up to 5 s, then gets 409 with no code (still being handled): try again with the same key.",
         "schema": {
           "type": "string",
           "pattern": "^[A-Za-z0-9-]{8,64}$"
@@ -1060,6 +1060,9 @@
           "409": {
             "$ref": "#/components/responses/Error"
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
           "429": {
             "$ref": "#/components/responses/Error"
           }
@@ -1116,6 +1119,9 @@
           "409": {
             "$ref": "#/components/responses/Error"
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
           "429": {
             "$ref": "#/components/responses/Error"
           }
@@ -1126,7 +1132,7 @@
       "post": {
         "operationId": "pickLoot",
         "summary": "W2 pick an item for myself on my snake-draft turn (approved 2026-12-03)",
-        "description": "Runs the website's assign handler with userId = the reader. Refused (409 not_your_turn) unless the session is an OPEN snake draft and the reader is the current picker. Works for event and standalone sessions.",
+        "description": "Picks through assignDraftPick with the session row held (FOR UPDATE): the session must be an OPEN snake draft, the reader the current picker, and the item in this session and unassigned; userId is always the reader. Then the website's own follow-up runs: queue auto-picks, the turn notice, and completing the session when it is done. Refused with 409 not_your_turn (also for a closed or non-snake draft), 409 already_taken, or 404 gone. Works for event and standalone sessions.",
         "security": [
           {
             "desktopToken": ["loot:write"]
@@ -1187,6 +1193,9 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
             "$ref": "#/components/responses/Error"
           },
           "429": {

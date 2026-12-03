@@ -109,8 +109,10 @@ function ApproveCard() {
                 is asking to sign in as you with code <span className="font-mono">{pending.data.userCode}</span>.
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                It will be able to sync your owned blueprints, look up who in your servers owns a blueprint, and show
-                your overlay alerts. It can&apos;t change events, loot or settings. The code expires at{' '}
+                It will be able to sync your owned blueprints, look up who in your servers owns a blueprint, show your
+                overlay alerts, events, loot and jobs, and, as you: sign you up for events or take you off them, take or
+                leave jobs, and pick loot on your own draft turn. Every change it makes is listed on this page. It
+                can&apos;t hand out loot, run sessions or change any settings. The code expires at{' '}
                 {when(pending.data.expiresAt)}.
               </p>
             </div>
