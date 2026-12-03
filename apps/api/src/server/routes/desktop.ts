@@ -17,6 +17,7 @@ import {
   userCodeFrom,
   type ApiResponse,
   type DeviceLinkStartDto,
+  type DesktopMeDto,
 } from '@dem/shared';
 import { prisma } from '../../lib/prisma.js';
 import { newDesktopSecret, requireDesktopToken, sha256 } from '../../lib/desktopAuth.js';
@@ -24,6 +25,8 @@ import { rateLimitKey } from '../app.js';
 import { desktopBlueprintsRouter } from './desktopBlueprints.js';
 import { desktopAlertsRouter } from './desktopAlerts.js';
 import { desktopEventsRouter } from './desktopEvents.js';
+import { desktopHomeRouter } from './desktopHome.js';
+import { publicAccess, serverAccess } from '../../lib/desktopHome.js';
 import {
   DESKTOP_APPS,
   DESKTOP_APP_CHANNELS,
@@ -161,13 +164,22 @@ desktopRouter.post('/device/token', async (req: Request, res: Response) => {
 });
 
 // ── GET /api/desktop/me ──────────────────────────────────────────────────────
+// Since v1.69.0 also `access`: the person's tier and module switches in each of
+// their ASOP servers (lib/desktopHome.ts), so the app's Home can say why a
+// panel is locked.
 
-desktopRouter.get('/me', requireDesktopToken(), (req: Request, res: Response) => {
+desktopRouter.get('/me', requireDesktopToken(), async (req: Request, res: Response) => {
   const d = req.desktop!;
-  res.json({
-    success: true,
-    data: { discordId: d.discordId, username: d.username, deviceId: d.tokenId, scopes: d.scopes },
-  } satisfies ApiResponse);
+  try {
+    const access = publicAccess(await serverAccess(req));
+    res.json({
+      success: true,
+      data: { discordId: d.discordId, username: d.username, deviceId: d.tokenId, scopes: d.scopes, access },
+    } satisfies ApiResponse<DesktopMeDto>);
+  } catch (err) {
+    console.error('[GET desktop/me] error:', err);
+    res.status(500).json({ success: false, error: 'Internal server error' } satisfies ApiResponse);
+  }
 });
 
 // ── POST /api/desktop/sign-out ───────────────────────────────────────────────
@@ -199,6 +211,7 @@ desktopRouter.get('/app/latest', async (req: Request, res: Response) => {
 desktopRouter.use(desktopBlueprintsRouter);
 desktopRouter.use(desktopAlertsRouter);
 desktopRouter.use(desktopEventsRouter);
+desktopRouter.use(desktopHomeRouter);
 
 // Anything else under /api/desktop: a JSON 404, never the website.
 desktopRouter.use((_req: Request, res: Response) => fail(res, 404, 'Not found'));

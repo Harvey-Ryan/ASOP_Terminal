@@ -122,7 +122,16 @@ describe('device sign-in', () => {
     expect(tok.headers['set-cookie']).toBeUndefined();
     expect(tok.body.data).toMatchObject({
       discordId: p.id,
-      scopes: ['blueprints:read', 'blueprints:write', 'alerts:read', 'events:read', 'events:write'],
+      scopes: [
+        'blueprints:read',
+        'blueprints:write',
+        'alerts:read',
+        'events:read',
+        'events:write',
+        'loot:read',
+        'presence:read',
+        'presence:write',
+      ],
     });
     const token = tok.body.data.token as string;
     // Only the hash is stored.
@@ -132,8 +141,9 @@ describe('device sign-in', () => {
     // Handed over once.
     await request(app).post('/api/desktop/device/token').send({ deviceCode }).expect(410);
 
+    fakeDiscord({}); // in no ASOP server: `access` is empty (v1.69.0)
     const me = await request(app).get('/api/desktop/me').set(auth(token)).expect(200);
-    expect(me.body.data).toMatchObject({ discordId: p.id });
+    expect(me.body.data).toMatchObject({ discordId: p.id, access: [] });
     expect(me.headers['set-cookie']).toBeUndefined();
   });
 

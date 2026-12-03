@@ -1815,3 +1815,20 @@ model OverlayAlertAck {
   @@id([discordId, alertId])
   @@index([ackedAt])
 }
+
+/// Home panels (v1.69.0): whether a person's desktop app says they're in Star
+/// Citizen, for "who's in game". Opt-in (sharing is off until they turn it on);
+/// one row per person, written by the app's heartbeat (PUT /api/desktop/presence).
+/// A row older than PRESENCE_TTL_MS counts as not in game.
+model DesktopPresence {
+  discordId String    @id
+  sharing   Boolean   @default(false)
+  inGame    Boolean   @default(false)
+  /// When they went in game; null while not in game
+  since     DateTime?
+  lastSeen  DateTime
+  /// The DesktopToken that last wrote it
+  deviceId  String?
+
+  @@index([lastSeen])
+}

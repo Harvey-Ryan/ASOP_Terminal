@@ -12,6 +12,10 @@ export const DESKTOP_SCOPES = [
   // v1.68.0: the overlay's Events tab (list, then sign up / maybe / leave / waitlist).
   'events:read',
   'events:write',
+  // v1.69.0: the app's Home panels (loot rolls, who's in game) and the opt-in presence heartbeat.
+  'loot:read',
+  'presence:read',
+  'presence:write',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 
@@ -442,4 +446,125 @@ export function sortOverlayEvents<
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
   return { events: sorted.slice(0, max), more: Math.max(0, sorted.length - max) };
+}
+
+// ── Home panels (v1.69.0) ─────────────────────────────────────────────────────
+// The app's Home: what the person may see in each of their ASOP servers
+// (GET /me `access`), recent loot rolls (GET /loot/recent) and who is in game
+// right now (GET/PUT /presence, opt-in). docs/features/desktop/home-panels.md
+
+/** The person's highest standing in one server, by the website's own checks. */
+export const DESKTOP_TIERS = ['manager', 'creator', 'viewer', 'member'] as const;
+export type DesktopTier = (typeof DESKTOP_TIERS)[number];
+
+export interface DesktopAccessDto {
+  guildId: string;
+  name: string;
+  /** Short server label (ally tag, else name) */
+  tag: string;
+  tier: DesktopTier;
+  /** Whether the server has the Event Bot and Loot modules on */
+  modules: { events: boolean; loot: boolean };
+}
+
+export interface DesktopMeDto {
+  discordId: string;
+  username: string;
+  deviceId: string;
+  scopes: DesktopScope[];
+  /** Every ASOP server of the person's; empty when Discord couldn't list their servers */
+  access: DesktopAccessDto[];
+}
+
+export const DESKTOP_LOOT_DEFAULT_DAYS = 7;
+export const DESKTOP_LOOT_MAX_DAYS = 30;
+export const DESKTOP_LOOT_DEFAULT_LIMIT = 20;
+export const DESKTOP_LOOT_MAX_LIMIT = 50;
+
+const intParam = (raw: unknown, dflt: number, max: number): number => {
+  const n = typeof raw === 'string' && /^\d{1,4}$/.test(raw) ? Number(raw) : dflt;
+  return Math.min(Math.max(n, 1), max);
+};
+/** The days a loot request asked for, within limits. */
+export function desktopLootDays(raw: unknown): number {
+  return intParam(raw, DESKTOP_LOOT_DEFAULT_DAYS, DESKTOP_LOOT_MAX_DAYS);
+}
+/** The number of rolls a loot request asked for, within limits. */
+export function desktopLootLimit(raw: unknown): number {
+  return intParam(raw, DESKTOP_LOOT_DEFAULT_LIMIT, DESKTOP_LOOT_MAX_LIMIT);
+}
+
+export interface DesktopLootRollDto {
+  /** The award (LootAssignment) id */
+  id: string;
+  /** The server it's seen in */
+  guildId: string;
+  guildTag: string;
+  sessionId: string;
+  /** The event's name, else the standalone session's name */
+  eventName: string | null;
+  itemName: string;
+  quantity: number;
+  /** RANDOM_ROLL | DKP | SNAKE_DRAFT | COMMODITY_DRAFT */
+  method: string;
+  winner: { discordId: string; username: string };
+  rollValue: number | null;
+  dkpSpent: number | null;
+  assignedAt: string;
+  /** Only for the host server's event creators and officers (they hand loot out); null for everyone else */
+  delivered: boolean | null;
+  /** The reader won it */
+  mine: boolean;
+}
+
+export interface DesktopLootRecentDto {
+  serverNow: string;
+  /** The person's ASOP servers left out: no viewer role there, or Loot is off */
+  hiddenGuilds: number;
+  /** Newest first */
+  rolls: DesktopLootRollDto[];
+}
+
+/** A heartbeat older than this means the player isn't in game any more. */
+export const PRESENCE_TTL_MS = 180_000;
+/** Heartbeats closer together than this that change nothing are not written. */
+export const PRESENCE_MIN_WRITE_MS = 20_000;
+/** Rows nobody has heartbeated for this long are cleared now and then. */
+export const PRESENCE_KEEP_MS = 24 * 60 * 60_000;
+
+/** A presence heartbeat's body, checked, or null. */
+export function cleanPresenceBody(raw: unknown): { inGame: boolean; sharing: boolean } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r['inGame'] !== 'boolean' || typeof r['sharing'] !== 'boolean') return null;
+  return { inGame: r['inGame'], sharing: r['sharing'] };
+}
+
+/** Whether a stored presence row shows the player as in game at `now`. */
+export function presenceLive(
+  row: { sharing: boolean; inGame: boolean; lastSeen: Date | string },
+  now: Date | number,
+): boolean {
+  return row.sharing && row.inGame && ms(now) - ms(row.lastSeen) < PRESENCE_TTL_MS;
+}
+
+export interface DesktopPresencePlayerDto {
+  discordId: string;
+  /** Their name in a server you share (nickname, else Discord name) */
+  username: string;
+  /** Their RSI handle as verified in a server you share, else the one on their ASOP profile */
+  rsiHandle: string | null;
+  /** Your servers they're in (tags) */
+  guildTags: string[];
+  /** When they went in game */
+  since: string | null;
+  lastSeen: string;
+}
+
+export interface DesktopPresenceDto {
+  serverNow: string;
+  /** The person's ASOP servers left out: no viewer role there */
+  hiddenGuilds: number;
+  me: { sharing: boolean; inGame: boolean };
+  players: DesktopPresencePlayerDto[];
 }
