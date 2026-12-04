@@ -96,6 +96,7 @@ settingsRouter.get('/:guildId/my-permissions', requireAuth, async (req, res) => 
         activityEnabled: activityAvailable(guildId) && on('activityEnabled'),
         activityAvailable: activityAvailable(guildId) && !hidden.has('activityEnabled'),
         activityHeatmapPublic: s?.activityHeatmapPublic ?? true,
+        tournamentHideElo: s?.tournamentHideElo ?? false,
         tournamentsEnabled: on('tournamentsEnabled'),
         jobsEnabled: on('jobsEnabled'),
         assistantAvailable: assistantAvailable(guildId),
