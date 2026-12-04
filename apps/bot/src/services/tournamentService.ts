@@ -473,7 +473,7 @@ function buildJoinRow(tournamentId: string, guildId: string, disabled = false) {
 
 // GuildSettings.guildId is a FK to Guild.id (CUID), not the Discord snowflake.
 // To get settings, look up Guild by its Discord snowflake and follow the relation —
-// the same pattern used by resolveForumChannelId in eventService.ts.
+// the same lookup ensureForumChannel in eventService.ts does.
 async function resolveTournamentChannel(
   discordGuildId: string,
   channelIdOverride: string | null,

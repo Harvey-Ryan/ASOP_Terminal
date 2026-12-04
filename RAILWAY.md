@@ -243,7 +243,7 @@ and exactly these permissions (not Administrator; v1.29.0):
 | `Attach Files` | Post bracket and match images |
 | `Read Message History` | Update its own posts |
 | `Manage Messages` | Pin event posts |
-| `Manage Channels` | Create and remove event voice channels (and the setup checklist's "Create it") |
+| `Manage Channels` | Create and remove event voice channels (and the setup checklist's "Create it", and the "events" forum when none is chosen) |
 | `Manage Roles` | The loot draft picker role, and push-to-talk in briefing channels |
 | `Manage Events` | Keep Discord events in step with ASOP |
 | `Create Events` | Add events to Discord's Events list |

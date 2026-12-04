@@ -37,7 +37,11 @@ export const BOT_PERMISSIONS: readonly [bigint, string, string][] = [
   [PERMS.ATTACH_FILES, 'Attach Files', 'post bracket and match images'],
   [PERMS.READ_MESSAGE_HISTORY, 'Read Message History', 'update its own posts'],
   [PERMS.MANAGE_MESSAGES, 'Manage Messages', 'pin event posts'],
-  [PERMS.MANAGE_CHANNELS, 'Manage Channels', 'create and remove event voice channels'],
+  [
+    PERMS.MANAGE_CHANNELS,
+    'Manage Channels',
+    'create and remove event voice channels, and make an event forum if none is chosen',
+  ],
   [PERMS.MANAGE_ROLES, 'Manage Roles', 'the loot draft picker role, and push-to-talk in briefing channels'],
   [PERMS.MANAGE_EVENTS, 'Manage Events', 'keep Discord events in step with ASOP'],
   [PERMS.CREATE_EVENTS, 'Create Events', "add events to Discord's Events list"],
@@ -257,7 +261,7 @@ export function setupChecklist({ settings: s, hasEvents, discord, assistantChann
       'event-bot',
       FORUM_NEEDS,
       'forum',
-      "Events aren't posted in Discord without it.",
+      'Without one, the bot makes an "events" forum for your next event.',
     );
     channel(
       'voice',
