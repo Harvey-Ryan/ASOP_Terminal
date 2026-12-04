@@ -143,7 +143,7 @@ export async function shareableAllies(hostDiscordId: string): Promise<ShareableA
 
 /**
  * Ending an alliance withdraws the invitations still waiting between the two
- * orgs, both ways (accepted shares stay until their events end). Returns how
+ * orgs, both ways (accepted shares of upcoming events end too: endSharesOnAllianceEnd). Returns how
  * many were withdrawn.
  */
 export async function withdrawPendingShares(

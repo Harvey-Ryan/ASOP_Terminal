@@ -324,6 +324,7 @@ One file per feature, by section (imported, so they load with this file).
 
 ### Allies
 - Joint ops: server tags (v1.20.0): @docs/features/allies/joint-ops-tags.md
+- Removing an ally, leaving a shared event (v1.71.0): @docs/features/allies/remove-and-leave.md
 
 ### Members
 - Member history (v1.18.0): @docs/features/members/member-history.md
