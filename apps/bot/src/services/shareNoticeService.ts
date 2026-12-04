@@ -15,8 +15,18 @@ import {
   PermissionFlagsBits,
   type ButtonInteraction,
 } from 'discord.js';
-import { parseShareButtonId, shareButtonId, type ShareNoticeEvent, type ShareNoticePayload } from '@dem/shared';
+import {
+  parseShareButtonId,
+  shareButtonId,
+  signUpCount,
+  type ShareEndedPayload,
+  type ShareNoticeEvent,
+  type ShareNoticePayload,
+} from '@dem/shared';
 import { prisma } from '../db.js';
+import { client } from '../client.js';
+// Planned pauses between DMs; not counted as slow by the scheduler (utils/pacing.ts).
+import { pacedSleep as sleep } from '../utils/pacing.js';
 import {
   COLOR,
   iconUrl,
@@ -251,5 +261,159 @@ export async function handleShareButton(
     await postShare(share.id).catch((err) =>
       console.error(`[shares] Posting share ${share.id} failed (the scheduler retries):`, err),
     );
+  }
+}
+
+// ── A share ended: the ally left, or the host removed it (v1.71.0) ──────────────
+
+/** The people taken off the roster get a DM; the other org gets a notice. */
+export interface ShareEndedDms {
+  /** DMs one person; throws when their DMs are closed. */
+  dm(userId: string, message: NoticeMessage): Promise<void>;
+}
+
+const liveDms: ShareEndedDms = {
+  async dm(userId, message) {
+    const user = await client.users.fetch(userId);
+    await user.send(message);
+  },
+};
+
+/**
+ * The notice to the other org: "left" goes to the host ("Bravo left a shared
+ * event"), "removed" to the ally ("Alpha removed Bravo from an event").
+ */
+export function shareEndedNotice(
+  host: OrgInfo,
+  ally: OrgInfo,
+  ev: SharedEventInfo,
+  ended: ShareEndedPayload,
+): NoticeMessage {
+  const why = ended.alliance ? ' because the alliance ended' : '';
+  const by = ended.actorUserId ? ` by <@${ended.actorUserId}>` : '';
+  const [title, line] =
+    ended.end === 'left'
+      ? [`📤 ${label(ally)} left a shared event`, `**${ally.name}** left${why}${by}.`]
+      : [
+          `📤 ${label(host)} removed ${ally.name} from an event`,
+          `**${host.name}** removed **${ally.name}**${why}${by}.`,
+        ];
+  const count = signUpCount(ended.removedCount);
+  const embed = new EmbedBuilder()
+    .setColor(COLOR.quiet)
+    .setTitle(title)
+    .setDescription(
+      `**${ev.name}**\n${when(ev.startTime)}\n\n${line} ${count.charAt(0).toUpperCase()}${count.slice(1)} taken off the roster.`,
+    );
+  const ic = iconUrl(ended.end === 'left' ? ally : host);
+  if (ic) embed.setThumbnail(ic);
+  return { embeds: [embed.toJSON()], components: [] };
+}
+
+/** The DM to someone whose sign-up came off the roster. */
+export function removedSignUpDm(
+  host: OrgInfo,
+  ally: OrgInfo,
+  ev: SharedEventInfo,
+  ended: ShareEndedPayload,
+  hostThreadUrl: string | null,
+): NoticeMessage {
+  const why = ended.alliance ? ' because the alliance ended' : '';
+  const what =
+    ended.end === 'left'
+      ? `**${ally.name}** left **${ev.name}** (${when(ev.startTime)})${why}`
+      : `**${host.name}** removed **${ally.name}** from **${ev.name}** (${when(ev.startTime)})${why}`;
+  const embed = new EmbedBuilder()
+    .setColor(COLOR.quiet)
+    .setTitle(`You're off the roster: ${ev.name}`)
+    .setDescription(
+      `${what}, so sign-ups made from **${ally.name}**'s server were taken off the roster.\n\nIf you still want to go and you're in **${host.name}**'s Discord, you can sign up again there.`,
+    );
+  const components = hostThreadUrl
+    ? [
+        new ActionRowBuilder<ButtonBuilder>()
+          .addComponents(
+            new ButtonBuilder()
+              .setStyle(ButtonStyle.Link)
+              .setLabel(`Open in ${host.name}`.slice(0, 80))
+              .setURL(hostThreadUrl),
+          )
+          .toJSON(),
+      ]
+    : [];
+  return { embeds: [embed.toJSON()], components };
+}
+
+/**
+ * After a share ended (revokeDiscordShare): DMs the people taken off the roster,
+ * then tells the other org: a host learns in its ally notices channel when an ally
+ * left (and the event's creator gets a DM); an ally learns in its channel when it
+ * was removed. Every Discord call is best-effort.
+ */
+export async function announceShareEnded(
+  shareId: string,
+  ended: ShareEndedPayload,
+  discord: AllyDiscord = liveDiscord,
+  dms: ShareEndedDms = liveDms,
+): Promise<void> {
+  const share = await prisma.eventGuildShare.findUnique({
+    where: { id: shareId },
+    include: {
+      event: {
+        select: {
+          name: true,
+          startTime: true,
+          musterPoint: true,
+          recurType: true,
+          guildId: true,
+          createdById: true,
+          threadId: true,
+        },
+      },
+    },
+  });
+  if (!share) return;
+  const hostRow = await prisma.guild.findUnique({ where: { guildId: share.event.guildId }, select: { id: true } });
+  const [host, ally] = await Promise.all([hostRow ? loadOrg(hostRow.id) : null, loadOrg(share.guildId)]);
+  if (!host || !ally) return;
+  const e = share.event;
+  const ev: SharedEventInfo = {
+    name: e.name,
+    startTime: e.startTime,
+    musterPoint: e.musterPoint,
+    recurring: !!e.recurType,
+  };
+
+  // The other org first: the DMs below are paced.
+  const notice = shareEndedNotice(host, ally, ev, ended);
+  const tellOrg = ended.end === 'left' ? host : ally;
+  if (tellOrg.noticeChannelId) {
+    const ch = tellOrg.noticeChannelId;
+    await tryDiscord(`tell ${tellOrg.name} that a shared event ended`, () => discord.send(ch, notice));
+  }
+  if (ended.end === 'left' && e.createdById && e.createdById !== ended.actorUserId) {
+    await dms
+      .dm(e.createdById, notice)
+      .catch((err) =>
+        console.warn(
+          `[shares] Couldn't DM the creator of ${e.name} that ${ally.name} left:`,
+          err instanceof Error ? err.message : err,
+        ),
+      );
+  }
+
+  // The people taken off the roster.
+  const threadUrl = e.threadId ? `https://discord.com/channels/${host.guildId}/${e.threadId}` : null;
+  const dm = removedSignUpDm(host, ally, ev, ended, threadUrl);
+  for (const [i, userId] of ended.removedUserIds.entries()) {
+    if (i > 0) await sleep(1_000);
+    await dms
+      .dm(userId, dm)
+      .catch((err) =>
+        console.warn(
+          `[shares] Couldn't DM ${userId} that ${ally.name}'s sign-ups came off ${e.name}:`,
+          err instanceof Error ? err.message : err,
+        ),
+      );
   }
 }

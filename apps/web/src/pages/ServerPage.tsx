@@ -35,7 +35,7 @@ import { applyShade, loadShade, saveShade } from '@/lib/shade';
 import { lootApi } from '@/api/loot';
 import { auctionsApi } from '@/api/auctions';
 import { settingsApi } from '@/api/settings';
-import { canManageGuild, serverHeadcount, serverTagOf } from '@dem/shared';
+import { canManageGuild, eventNotStarted, serverHeadcount, serverTagOf } from '@dem/shared';
 import type { EventDto, EventRole, CreateEventBody, EventTemplateDto, MyPickDto, RsvpDto } from '@dem/shared';
 import { resolveUsername } from '@/lib/displayName';
 import { SetupChecklist } from '@/components/SetupChecklist';
@@ -590,16 +590,22 @@ function EventDetailView({
   event,
   guildId,
   isManager,
+  canAnswerShares,
   userId,
   onEdit,
   onRepeat,
+  onClose,
 }: {
   event: EventDto;
   guildId: string;
   isManager: boolean;
+  /** Manages this Discord server: answers, and leaves, events allies share with it. */
+  canAnswerShares: boolean;
   userId?: string;
   onEdit: () => void;
   onRepeat: () => void;
+  /** After this server left the event: it isn't visible here any more. */
+  onClose: () => void;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -740,7 +746,22 @@ function EventDetailView({
 
   const cancelShareMutation = useMutation({
     mutationFn: (shareId: string) => eventsApi.cancelShare(guildId, event.id, shareId),
-    onSuccess: invalidateShares,
+    onSuccess: () => {
+      setShareError(null);
+      invalidateShares();
+    },
+    onError: (err: Error) => setShareError(err.message),
+  });
+
+  // This server leaves an event an ally shared with it (v1.71.0).
+  const [leaveError, setLeaveError] = useState<string | null>(null);
+  const leaveShareMutation = useMutation({
+    mutationFn: () => eventsApi.leaveShare(guildId, event.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['events', guildId] });
+      onClose();
+    },
+    onError: (err: Error) => setLeaveError(err.message),
   });
 
   const reinviteMutation = useMutation({
@@ -759,6 +780,9 @@ function EventDetailView({
   // Shared events are read-only for non-host guilds; only the host guild can manage.
   const isHostGuild = ev.guildId === guildId;
   const canManage = isManager && isHostGuild;
+  // Removing an ally or leaving only before the start (v1.71.0; shareEndDecision).
+  const sharesCanEnd = eventNotStarted(ev, new Date());
+  const signUpsFrom = (discordGuildId: string) => ev.rsvps.filter((r) => r.guildId === discordGuildId).length;
   const userRsvp = userId ? ev.rsvps.find((r) => r.userId === userId) : undefined;
   const unassigned = ev.rsvps?.filter((r) => !r.role && !r.tentative) ?? [];
   const maybes = ev.rsvps?.filter((r) => r.tentative) ?? [];
@@ -1192,6 +1216,43 @@ function EventDetailView({
         </div>
       )}
 
+      {/* Shared with this server by an ally: its managers can leave before the start (v1.71.0) */}
+      {!isHostGuild && canAnswerShares && ev.status !== 'COMPLETED' && ev.status !== 'CANCELLED' && (
+        <div className={rowCls}>
+          <span className={labelCls}>Shared By</span>
+          <div className="flex-1 space-y-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-lg font-medium">{ev.serverTags?.[ev.guildId] ?? 'An ally'}</span>
+              {sharesCanEnd && (
+                <button
+                  onClick={() => {
+                    const n = signUpsFrom(guildId);
+                    const host = ev.serverTags?.[ev.guildId] ?? 'The host';
+                    const signUps =
+                      n === 0
+                        ? 'Nobody has signed up from this server yet.'
+                        : `${n} sign-up${n === 1 ? '' : 's'} made from this server will come off the roster, and each person gets a DM.`;
+                    const repeats = ev.recurType ? ' It applies to the later repeats too.' : '';
+                    setLeaveError(null);
+                    if (
+                      confirm(
+                        `Leave "${ev.name}"?\n\n${signUps} The event is taken out of this server's Discord and ${host} is told.${repeats}\n\n${host} can invite this server again later.`,
+                      )
+                    )
+                      leaveShareMutation.mutate();
+                  }}
+                  disabled={leaveShareMutation.isPending}
+                  className="ml-auto px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wide bg-primary-foreground/10 hover:bg-red-500/30 transition-colors disabled:opacity-50"
+                >
+                  {leaveShareMutation.isPending ? 'Leaving…' : 'Leave event'}
+                </button>
+              )}
+            </div>
+            {leaveError && <p className="text-sm text-red-400">{leaveError}</p>}
+          </div>
+        </div>
+      )}
+
       {/* Shared With — host managers only */}
       {(canManage && ev.shares.length > 0) || (canManage && ev.status !== 'COMPLETED') ? (
         <div className={rowCls}>
@@ -1237,6 +1298,28 @@ function EventDetailView({
                           className="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wide bg-primary-foreground/10 hover:bg-red-500/30 transition-colors disabled:opacity-50"
                         >
                           Cancel
+                        </button>
+                      )}
+                      {s.status === 'ACCEPTED' && sharesCanEnd && (
+                        <button
+                          onClick={() => {
+                            const n = signUpsFrom(s.guildDiscordId);
+                            const signUps =
+                              n === 0
+                                ? 'Nobody has signed up from their server yet.'
+                                : `${n} sign-up${n === 1 ? '' : 's'} made from their server will come off the roster, and each person gets a DM.`;
+                            const repeats = ev.recurType ? ' It applies to the later repeats too.' : '';
+                            if (
+                              confirm(
+                                `Remove ${s.guildName} from "${ev.name}"?\n\n${signUps} The event is taken out of their Discord.${repeats}\n\nYou can invite them again later; they'd have to accept.`,
+                              )
+                            )
+                              cancelShareMutation.mutate(s.id);
+                          }}
+                          disabled={cancelShareMutation.isPending}
+                          className="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wide bg-primary-foreground/10 hover:bg-red-500/30 transition-colors disabled:opacity-50"
+                        >
+                          Remove
                         </button>
                       )}
                     </div>
@@ -2089,9 +2172,11 @@ export function ServerPage() {
                 event={detailEvent}
                 guildId={guildId!}
                 isManager={isManager}
+                canAnswerShares={isDiscordManager}
                 userId={user?.id}
                 onEdit={() => setView('edit')}
                 onRepeat={() => openRepeat(detailEvent)}
+                onClose={closePanel}
               />
             </div>
           )}

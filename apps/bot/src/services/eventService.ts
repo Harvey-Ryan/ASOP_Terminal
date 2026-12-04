@@ -17,7 +17,7 @@ import { client } from '../client.js';
 import { buildRosterEmbed, buildRoleButtons, buildPostEventEmbed } from '../utils/embeds.js';
 import { WAITLIST_ORDER } from './waitlistService.js';
 import { getGuildDkpLabel } from '../utils/dkpLabel.js';
-import type { EventPoll, EventRole } from '@dem/shared';
+import type { EventPoll, EventRole, ShareEndedPayload } from '@dem/shared';
 import {
   CREATABLE_CHANNELS,
   nextOccurrence,
@@ -29,7 +29,7 @@ import {
   remapBriefingRoles,
   sanitizeBriefing,
 } from '@dem/shared';
-import { handleShareNotice } from './shareNoticeService.js';
+import { announceShareEnded, handleShareNotice } from './shareNoticeService.js';
 
 // Planned pauses between Discord calls; not counted as slow by the scheduler (utils/pacing.ts).
 import { pacedSleep as sleep } from '../utils/pacing.js';
@@ -1355,9 +1355,14 @@ async function fetchImageAttachment(
   }
 }
 
-// ── Revoke an accepted share: clean up Discord artifacts in the receiving guild ─
+// ── An accepted share ended: clean up the receiving guild's Discord copy ─────
+// The host removed the ally, or the ally left (v1.71.0; LEFT / REMOVED), or an
+// older host revoke (DECLINED). The API (or the assistant, allyShareEndService.ts)
+// has already changed the share and taken the sign-ups off; `ended` says how,
+// for the wording, the DMs and the notices. Without it (the scheduler's backstop,
+// checkEndedShareCleanup) only the Discord copy is cleaned up.
 
-export async function revokeDiscordShare(shareId: string): Promise<void> {
+export async function revokeDiscordShare(shareId: string, ended?: ShareEndedPayload): Promise<void> {
   console.log(`[revokeDiscordShare] start — shareId=${shareId}`);
 
   const share = await prisma.eventGuildShare.findUnique({
@@ -1376,48 +1381,72 @@ export async function revokeDiscordShare(shareId: string): Promise<void> {
     where: { eventId_discordGuildId: { eventId: share.eventId, discordGuildId: receivingDiscordGuildId } },
   });
 
-  if (!ag) {
-    console.log(
-      `[revokeDiscordShare] no EventAllianceGuild record found for ${receivingDiscordGuildId} — nothing to clean up`,
-    );
-    return;
-  }
+  // Claim the clean-up by removing the record first, so the trigger and the
+  // scheduler's backstop never both post in the thread. The receiving guild has
+  // no residual access from here on.
+  const claimed = ag ? (await prisma.eventAllianceGuild.deleteMany({ where: { id: ag.id } })).count === 1 : false;
 
-  // Delete the Discord scheduled event in the receiving guild
-  if (ag.discordEventId) {
-    const memberGuild = await client.guilds.fetch(receivingDiscordGuildId).catch(() => null);
-    if (memberGuild) {
-      await memberGuild.scheduledEvents
-        .delete(ag.discordEventId)
-        .catch((err: unknown) =>
-          console.error(`[revokeDiscordShare] failed to delete scheduled event in ${receivingDiscordGuildId}:`, err),
-        );
+  if (ag && claimed) {
+    // Delete the Discord scheduled event in the receiving guild
+    if (ag.discordEventId) {
+      const memberGuild = await client.guilds.fetch(receivingDiscordGuildId).catch(() => null);
+      if (memberGuild) {
+        await memberGuild.scheduledEvents
+          .delete(ag.discordEventId)
+          .catch((err: unknown) =>
+            console.error(`[revokeDiscordShare] failed to delete scheduled event in ${receivingDiscordGuildId}:`, err),
+          );
+      }
+    }
+
+    // Say what happened in the thread and archive it
+    if (ag.threadId) {
+      const thread = await client.channels.fetch(ag.threadId).catch(() => null);
+      if (thread?.isThread()) {
+        if (thread.archived) await thread.setArchived(false).catch(() => null);
+        await thread.send(await shareEndedThreadLine(share.eventId, share.guild.name, ended)).catch(() => null);
+        await thread.setArchived(true).catch(() => null);
+      }
+    }
+    // The host's roster drops that server's tag and sign-ups (joint ops, v1.20.0).
+    forgetRosterWrites(ag.eventId);
+    scheduleRosterRefresh(ag.eventId).catch((err) =>
+      console.error(`[revokeDiscordShare] Roster refresh failed for ${ag.eventId}:`, err),
+    );
+  } else {
+    console.log(`[revokeDiscordShare] no Discord copy to clean up in ${receivingDiscordGuildId}`);
+    if (ended) {
+      forgetRosterWrites(share.eventId);
+      scheduleRosterRefresh(share.eventId).catch((err) =>
+        console.error(`[revokeDiscordShare] Roster refresh failed for ${share.eventId}:`, err),
+      );
     }
   }
 
-  // Post revocation notice in the thread and archive it
-  if (ag.threadId) {
-    const thread = await client.channels.fetch(ag.threadId).catch(() => null);
-    if (thread?.isThread()) {
-      if (thread.archived) await thread.setArchived(false).catch(() => null);
-      await thread.send('❌ This event invitation has been revoked by the host guild.').catch(() => null);
-      await thread.setArchived(true).catch(() => null);
-    }
-  }
-
-  // Remove the EventAllianceGuild record so the receiving guild has no residual access
-  await prisma.eventAllianceGuild
-    .delete({ where: { id: ag.id } })
-    .catch((err) =>
-      console.error(`[revokeDiscordShare] failed to delete EventAllianceGuild for ${receivingDiscordGuildId}:`, err),
-    );
-  // The host's roster drops that server's tag (joint ops, v1.20.0).
-  forgetRosterWrites(ag.eventId);
-  scheduleRosterRefresh(ag.eventId).catch((err) =>
-    console.error(`[revokeDiscordShare] Roster refresh failed for ${ag.eventId}:`, err),
-  );
+  // DMs to the people taken off the roster, and the notices to the other org.
+  if (ended) await announceShareEnded(share.id, ended);
 
   console.log(`[revokeDiscordShare] done — shareId=${shareId}, guild=${receivingDiscordGuildId}`);
+}
+
+/** The line posted in the ally's own thread before it's archived. */
+async function shareEndedThreadLine(eventId: string, allyName: string, ended?: ShareEndedPayload): Promise<string> {
+  if (!ended) return '❌ This event is no longer shared with this server.';
+  const event = await prisma.event.findUnique({ where: { id: eventId }, select: { guildId: true } });
+  const host = event
+    ? await prisma.guild.findUnique({ where: { guildId: event.guildId }, select: { name: true } })
+    : null;
+  const hostName = host?.name ?? 'The host';
+  const why = ended.alliance ? ' because the alliance ended' : '';
+  const what =
+    ended.end === 'left'
+      ? `**${allyName}** left this event${why}.`
+      : `**${hostName}** removed **${allyName}** from this event${why}.`;
+  const signUps =
+    ended.removedCount > 0
+      ? ` Sign-ups from this server were taken off the roster (${ended.removedCount}); they've been told by DM.`
+      : '';
+  return `❌ ${what}${signUps}`;
 }
 
 async function fetchImageAsDataUri(imageUrl: string): Promise<string | undefined> {
@@ -1494,12 +1523,13 @@ async function _setupDiscordForShare(shareId: string): Promise<void> {
     include: { share: { select: { status: true } } },
   });
   if (existing) {
-    // Detect stale orphan: the linked share was DECLINED (host revoked), but revokeDiscordShare
-    // crashed before it could delete this row. Treat it as replaceable — delete it and fall through
+    // Detect stale orphan: the linked share ended (DECLINED by an old host revoke, LEFT or
+    // REMOVED since v1.71.0) and was accepted again, but revokeDiscordShare crashed before it
+    // could delete this row. Treat it as replaceable — delete it and fall through
     // so fresh Discord entities get created for the new acceptance.
-    if (existing.shareId && existing.share?.status === 'DECLINED') {
+    if (existing.shareId && existing.share && existing.share.status !== 'ACCEPTED') {
       console.log(
-        `[setupDiscordForShare] stale EventAllianceGuild found for guild ${receivingDiscordGuildId} (linked share DECLINED) — removing and re-creating`,
+        `[setupDiscordForShare] stale EventAllianceGuild found for guild ${receivingDiscordGuildId} (linked share ended) — removing and re-creating`,
       );
       await prisma.eventAllianceGuild.delete({ where: { id: existing.id } }).catch(() => null);
       // Fall through to the setup logic below

@@ -22,7 +22,7 @@ import {
 import { postOrUpdateAuctionMessage, postOrUpdateStandaloneAuctionMessage } from './services/auctionService.js';
 import { registerCommands } from './services/commandService.js';
 import { queueRosterUpdate, notifyThreadJoin } from './services/rsvpService.js';
-import { isAllyNoticePayload, isShareNoticePayload } from '@dem/shared';
+import { isAllyNoticePayload, isShareEndedPayload, isShareNoticePayload } from '@dem/shared';
 import { handleAllyNotice } from './services/allyNoticeService.js';
 import { handleShareNotice } from './services/shareNoticeService.js';
 import { invalidateStatusTargets, refreshStatusEmbeds } from './services/statusService.js';
@@ -353,11 +353,23 @@ export function startInternalServer() {
       return;
     }
 
+    // A share ended (v1.71.0: the ally left or the host removed it). The body says how,
+    // and who was taken off the roster; without one, only the Discord copy is cleaned up.
     const shareRevokedMatch = req.url?.match(/^\/trigger\/share-revoked\/([^/]+)$/);
     if (shareRevokedMatch) {
       const shareId = shareRevokedMatch[1]!;
+      const payload = await readJson(req);
+      if (payload === TOO_BIG) {
+        res.writeHead(413).end();
+        return;
+      }
+      const ended = isShareEndedPayload(payload) ? payload : undefined;
+      if (payload !== null && payload !== undefined && !ended) {
+        res.writeHead(400).end();
+        return;
+      }
       res.writeHead(202).end();
-      await revokeDiscordShare(shareId).catch((err) =>
+      await revokeDiscordShare(shareId, ended).catch((err) =>
         console.error(`[bot:internal] revokeDiscordShare failed for ${shareId}:`, err),
       );
       return;

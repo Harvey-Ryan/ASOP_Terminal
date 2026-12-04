@@ -145,10 +145,15 @@ test('tools: by topic, lookups and own changes when unsure, flag always offered'
   assert.ok(names('who is coming?', 'DKP', { inEventThread: true }).includes('events'));
   assert.ok(names('hello', 'DKP', { officer: true, inEventThread: true }).includes('cancel_event'));
   assert.ok(names('where can I mine gold?', 'DKP', { inEventThread: true }).includes('game'));
-  // The changes' event can be left out (the thread's event); share still needs the ally.
-  for (const n of ['sign_up', 'leave_event', 'edit_event', 'cancel_event'])
+  // The changes' event can be left out (the thread's event). Share needs no ally when
+  // this server leaves (stop, v1.71.0); the bot asks for one when sharing or removing.
+  for (const n of ['sign_up', 'leave_event', 'edit_event', 'cancel_event', 'share_event'])
     assert.ok(!ASSISTANT_TOOLS.find((t) => t.name === n).parameters.required?.includes('event'), n);
-  assert.deepEqual(ASSISTANT_TOOLS.find((t) => t.name === 'share_event').parameters.required, ['ally']);
+  const share = ASSISTANT_TOOLS.find((t) => t.name === 'share_event');
+  assert.equal(share.parameters.required, undefined);
+  assert.equal(share.parameters.properties.stop.type, 'boolean');
+  assert.ok(names('remove bravo from the hathor op', 'DKP', { officer: true }).includes('share_event'));
+  assert.ok(names('we want to leave the hathor op', 'DKP', { officer: true }).includes('share_event'));
   // Every change is marked as one, so the bot never runs it without Confirm.
   for (const n of ['sign_up', 'leave_event', 'create_event', 'edit_event', 'cancel_event', 'share_event']) {
     const t = pickTools('event', 'DKP', { officer: true }).find((x) => x.name === n);
