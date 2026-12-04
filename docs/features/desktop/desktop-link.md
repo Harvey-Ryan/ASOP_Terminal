@@ -74,3 +74,13 @@
   `DesktopWebLink` rows go with their device and are listed (no code) under
   the device in Your data. RockCrawler is being retired in favour of ASOP
   Overlay and doesn't sign in.
+- API contract (v1.70.0): every route under `/api/desktop` is described in
+  `packages/shared/openapi/desktop.json` (OpenAPI 3.1; the overlay tab routes
+  are referenced from `desktop-tabs.json`). `apps/api` test
+  `desktopContract.test.ts` fails when a route is missing from it or a path in
+  it has no route, and checks one real answer per operation against its
+  schema. A new desktop route goes into the contract in the same pull request.
+  Answers may gain fields; never remove or retype one an app version still
+  reads. ASOP Overlay pins a copy (`docs/api/` in smart-citizen-ASOP) and its
+  CI fails when the copy differs from `master`'s, so a contract change is
+  followed by the app's copy being updated.
