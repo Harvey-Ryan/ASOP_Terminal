@@ -35,6 +35,7 @@ const SOURCE_CLS: Record<ErrorSource, string> = {
   bot: 'bg-violet-500/15 text-violet-300',
   web: 'bg-emerald-500/15 text-emerald-300',
   'sc-data': 'bg-orange-500/15 text-orange-300',
+  desktop: 'bg-amber-500/15 text-amber-300',
 };
 
 export function SourceBadge({ source }: { source: ErrorSource }) {

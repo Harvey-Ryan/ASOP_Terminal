@@ -84,3 +84,15 @@
   reads. ASOP Overlay pins a copy (`docs/api/` in smart-citizen-ASOP) and its
   CI fails when the copy differs from `master`'s, so a contract change is
   followed by the app's copy being updated.
+- Error reports (v1.71.0): the app sends its errors to
+  `POST /api/desktop/errors { message, stack?, kind?, ref?, version? }`
+  (`routes/desktopErrors.ts`) only when the player turned error reports on
+  (off by default, a switch on the app's Account page). Any signed-in token
+  may report (no scope, so nobody signs in again), at most
+  `DESKTOP_ERRORS_PER_MINUTE` per device. Rows go into `ErrorEvent` with
+  source `desktop` (`desktopErrors` in `lib/errorLog.ts`), under the person's
+  Discord id (so Your data covers them), with the app's version, device and
+  User-Agent in `context` and ASOP's ref when the error came from one of its
+  answers. Local account names are cut from paths (`scrubLocalPaths`; the app
+  does it too) and secrets by the recorder. Python tracebacks are grouped by
+  their innermost frame in the app's own code (`firstAppFrame`).

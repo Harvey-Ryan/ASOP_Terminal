@@ -27,6 +27,38 @@ export const DESKTOP_SCOPES = [
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 
+// ── Error reports from the app (docs/features/desktop/desktop-link.md) ─────────
+
+/**
+ * What the app sends to POST /api/desktop/errors (any signed-in token, no scope,
+ * so no one has to sign in again). The app sends only when the player turned
+ * error reports on (off by default).
+ */
+export interface DesktopErrorReport {
+  message: string;
+  /** A Python traceback */
+  stack?: string | null;
+  /** crash | error | warning, or the app's own word */
+  kind?: string | null;
+  /** ASOP's ref when the error came from one of its answers */
+  ref?: string | null;
+  /** The app's version (cleanAppVersion) */
+  version?: string | null;
+}
+/** Reports one device may send per minute; more answer 429. */
+export const DESKTOP_ERRORS_PER_MINUTE = 10;
+
+/**
+ * Takes the person's account name out of local paths before anything is
+ * stored: C:\Users\<name>\…, /home/<name>/…, /Users/<name>/… keep the folder
+ * but not the name. The app does the same before sending; this is the backstop.
+ */
+export function scrubLocalPaths(text: string): string {
+  return text
+    .replace(/([A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+)[^\\/"'\r\n]+/gi, '$1~')
+    .replace(/(\/(?:home|Users)\/)[^/"'\s]+/g, '$1~');
+}
+
 // ── One login: from the app to the website (docs/features/desktop/desktop-link.md) ──
 
 /** Whether the app may open the website signed in (DESKTOP_WEB_LINK=on). */

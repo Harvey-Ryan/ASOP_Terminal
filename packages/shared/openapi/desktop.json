@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ASOP desktop API (/api/desktop)",
-    "version": "1.70.0",
+    "version": "1.71.0",
     "description": "Every route under /api/desktop, the API desktop apps (ASOP Overlay) use. ASOP Terminal owns this file;\nthe app keeps a pinned copy (smart-citizen-ASOP docs/api/) and its CI fails when that copy and this one differ.\nThe overlay tab routes are described in desktop-tabs.json and referenced from here.\n\nRules: a route under /api/desktop is added here in the same pull request (apps/api desktopContract.test.ts\nfails otherwise, and checks real answers against these schemas). Answers may gain fields; a field is never\nremoved or retyped while an app version that reads it is supported. Token routes answer 401 when the token\nis missing, revoked or idle for 90 days, and 403 code missing_scope when it lacks the scope listed."
   },
   "servers": [
@@ -1186,6 +1186,48 @@
           }
         }
       }
+    },
+    "/desktop/errors": {
+      "post": {
+        "operationId": "reportError",
+        "summary": "Report an error from the app (only when the player turned error reports on; any signed-in token, no scope)",
+        "security": [
+          {
+            "desktopToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopErrorReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted (stored in ASOP's error log, source desktop)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1940,6 +1982,46 @@
           }
         },
         "description": "The website's own EventDto (routes/events.ts), after the change. The app reads the list again instead of this."
+      },
+      "DesktopErrorReport": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Up to 2000 characters kept"
+          },
+          "stack": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Python traceback; up to 8000 characters kept"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "crash | error | warning (warning is stored as a warning)"
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ASOP's X-Request-Id when the error came from one of its answers"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The app's version"
+          }
+        }
       }
     }
   }
