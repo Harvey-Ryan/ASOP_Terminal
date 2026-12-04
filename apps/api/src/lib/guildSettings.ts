@@ -283,10 +283,15 @@ export async function applySettingsPatch(guildId: string, patch: SettingsPatch) 
   if (patch.statusChannelId !== undefined) triggerBot('/trigger/status');
   // A StarStrings channel was chosen: the bot posts the current build there now (v1.35.0).
   if (patch.starStringsChannelId) triggerBot('/trigger/starstrings');
-  // A new forum channel: events still waiting for their thread get a fresh set of setup attempts (v1.11.1).
+  // A new forum channel: events still waiting for their thread get a fresh set of setup attempts (v1.11.1),
+  // and so do events shared into this server whose copy has no post yet (v1.71.1).
   if (patch.forumChannelId !== undefined) {
     await prisma.event.updateMany({
       where: { guildId, status: { in: ['PENDING', 'ACTIVE'] }, threadId: null },
+      data: { setupAttempts: 0, nextSetupAt: null },
+    });
+    await prisma.eventGuildShare.updateMany({
+      where: { guildId: guild.id, status: 'ACCEPTED', allianceGuild: { is: { threadId: null } } },
       data: { setupAttempts: 0, nextSetupAt: null },
     });
   }

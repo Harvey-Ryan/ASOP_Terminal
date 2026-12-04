@@ -1,4 +1,4 @@
-# The event forum, made when missing (v1.71.0)
+# The event forum, made when missing (v1.71.0, allies' copies v1.71.1)
 
 - Every event post goes through `ensureForumChannel(discordGuildId)` (bot
   `services/eventService.ts`): the host's post in `setupDiscordForEvent` and an
@@ -24,4 +24,14 @@
   threads, and archived posts aren't cached after a restart).
   `forgetDeletedEventPost` clears `threadId`/`rosterMessageId` of a PENDING or
   ACTIVE event and resets its attempts, so `checkPendingDiscordSetup` posts a
-  new one within a minute. Ended events and allies' copies aren't re-posted.
+  new one within a minute. Ended events aren't re-posted.
+- Allies' copies without a post (v1.71.1): a share accepted while that server
+  had no forum got its Discord event but no post (`EventAllianceGuild.threadId`
+  null), and nothing went back to it. `checkPendingShareSetup` now also picks
+  up accepted shares whose copy has no post (open events only), with the
+  share's own `setupAttempts` backoff; `setupDiscordForShare` then adds the
+  post (`addMissingSharePost`, through `createSharePost` like a new share) and
+  links it from that server's Discord event. A deleted ally post is cleared
+  the same way (`forgetDeletedEventPost`). Choosing a forum in settings
+  (`applySettingsPatch`) or the bot making one (`ensureForumChannel`) resets
+  those shares' attempts too.
