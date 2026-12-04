@@ -603,12 +603,18 @@ function allianceAdminContent() {
       <P>
         Once a share is accepted, the bot posts the event, a forum thread with the roster and a Discord event in the
         ally's server, and loot results are announced in every participating thread. Under <B>Shared With</B> you can
-        cancel an invitation that's still waiting, stop sharing with an ally that accepted, or invite one that declined
-        again.
+        cancel an invitation that's still waiting, or invite one that declined again.
+      </P>
+      <P>
+        Until the event starts, <B>Remove</B> next to an ally that accepted takes it out of the event: everyone who
+        signed up from that ally's server comes off the roster (each gets a DM), the waitlist moves up, and the event is
+        taken out of their Discord. On an event an ally shared with you, a server manager can do the same for your
+        server with <B>Leave event</B>, and the host is told. Either way the ally goes back into the share picker, and
+        inviting it again always asks it to accept.
       </P>
       <P>
         A repeating event is shared again each time with the allies that accepted the last one, as long as they're still
-        allies.
+        allies. Removing an ally from it, or leaving it, covers the later repeats too.
       </P>
       <Divider />
       <H>Their Events: Approve Each or Post Automatically</H>
@@ -619,8 +625,8 @@ function allianceAdminContent() {
         <B>Post automatically</B> posts it in your server straight away. Each org sets this for itself.
       </P>
       <P>
-        Removing an ally withdraws invitations still waiting between your two orgs, both ways. Events already accepted
-        stay until they end.
+        Removing an ally withdraws invitations still waiting between your two orgs, both ways, and takes each org out of
+        the other's upcoming shared events. Events already under way keep their allies.
       </P>
       <Divider />
       <H>Org Tag, Notices &amp; Ally Managers</H>

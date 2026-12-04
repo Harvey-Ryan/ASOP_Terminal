@@ -517,14 +517,14 @@ export const ASSISTANT_TOOLS: readonly AssistantToolSpec[] = [
     personal: true,
     action: 'officer',
     description:
-      "Officers: prepare sharing one of this server's events with an allied server. Only prepares it; they confirm with a button.",
+      "Officers: prepare sharing one of this server's events with an allied server, or with stop: true ending it: on this server's event, remove that ally; on an event an ally shared with this server, this whole server leaves it (its members' sign-ups come off; for one person leaving, use leave_event). Only before the event starts. Only prepares it; they confirm with a button.",
     parameters: {
       type: 'object',
       properties: {
         event: { type: 'string', description: EVENT_ARG },
-        ally: { type: 'string', description: "The ally's name or tag." },
+        ally: { type: 'string', description: "The ally's name or tag (not needed when this server leaves)." },
+        stop: { type: 'boolean', description: 'true = stop sharing / leave instead of sharing.' },
       },
-      required: ['ally'],
     },
   },
   {

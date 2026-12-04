@@ -114,8 +114,15 @@ export const eventsApi = {
       })
       .then((r) => r.data!),
 
+  /** Withdraws a pending invitation, or removes an ally that accepted (v1.71.0, before the start). */
   cancelShare: (guildId: string, eventId: string, shareId: string) =>
     api.delete<ApiResponse>(`/guilds/${guildId}/events/${eventId}/shares/${shareId}`).then((r) => r),
+
+  /** This server leaves an event an ally shared with it (v1.71.0, before the start). */
+  leaveShare: (guildId: string, eventId: string) =>
+    api
+      .post<ApiResponse<{ removedCount: number }>>(`/guilds/${guildId}/events/${eventId}/shares/leave`, {})
+      .then((r) => r.data!),
 
   reinviteShare: (guildId: string, eventId: string, shareId: string) =>
     api

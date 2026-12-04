@@ -661,10 +661,15 @@ enum ShareSource {
   DIRECT
 }
 
+/// LEFT and REMOVED (v1.71.0): an accepted share that ended before the event started,
+/// because the ally left it or the host removed it. Treated as "not shared" everywhere
+/// and hidden from the host's list; kept so a later invitation always waits for Accept.
 enum ShareStatus {
   PENDING
   ACCEPTED
   DECLINED
+  LEFT
+  REMOVED
 }
 
 /// Invite record for sharing an event with a non-host guild.
@@ -678,7 +683,7 @@ model EventGuildShare {
   status          ShareStatus @default(PENDING)
   invitedAt       DateTime    @default(now())
   respondedAt     DateTime?
-  /// Discord user id of whoever accepted or declined (null for automatic posts).
+  /// Discord user id of whoever accepted, declined, left or removed it (null for automatic posts).
   respondedBy     String?
   /// Posted straight away because the receiving ally posts this host's events automatically.
   autoAccepted    Boolean     @default(false)

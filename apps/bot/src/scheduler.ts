@@ -8,6 +8,7 @@ import { client } from './client.js';
 import {
   setupDiscordForEvent,
   setupDiscordForShare,
+  revokeDiscordShare,
   endEvent,
   deleteEventVcs,
   createVcsForEvent,
@@ -90,6 +91,7 @@ const LIFECYCLE_CHECKS: [string, () => Promise<void>][] = [
 const POSTING_CHECKS: [string, () => Promise<void>][] = [
   ['checkPendingDiscordSetup', checkPendingDiscordSetup],
   ['checkPendingShareSetup', checkPendingShareSetup],
+  ['checkEndedShareCleanup', checkEndedShareCleanup],
   ['checkReminders', checkReminders],
   ['checkTournamentReminders', checkTournamentReminders],
   ['refreshStatusEmbeds', () => refreshStatusEmbeds()],
@@ -767,6 +769,33 @@ export async function checkPendingShareSetup() {
         `[bot] Giving up on posting share ${share.id} (event ${share.eventId}) after ${next.setupAttempts} attempts — is the bot still in that server?`,
       );
     }
+  }
+}
+
+// ── Clean up Discord copies of shares that ended (v1.71.0) ────────────────────
+// When an ally leaves an event or the host removes it, the API tells the bot to
+// take the event out of the ally's Discord (/trigger/share-revoked). If the bot
+// was down or the call failed, the ally's thread and Discord event would stay:
+// this picks them up after a few minutes. Only open events, so an old revoke
+// never posts in a long-finished thread. revokeDiscordShare claims the record
+// first, so this and a late trigger never both post.
+
+export async function checkEndedShareCleanup() {
+  const leftovers = await prisma.eventGuildShare.findMany({
+    where: {
+      status: { in: ['LEFT', 'REMOVED', 'DECLINED'] },
+      allianceGuild: { isNot: null },
+      respondedAt: { lte: new Date(Date.now() - 5 * 60_000) },
+      event: { status: { in: ['PENDING', 'ACTIVE'] } },
+    },
+    select: { id: true },
+    take: 5, // cap per tick to avoid Discord rate-limits
+  });
+  for (const share of leftovers) {
+    console.log(`[bot] checkEndedShareCleanup: cleaning up the Discord copy of ended share ${share.id}`);
+    await revokeDiscordShare(share.id).catch((err) =>
+      console.error(`[bot] checkEndedShareCleanup: clean-up failed for share ${share.id}:`, err),
+    );
   }
 }
 

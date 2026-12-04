@@ -1,9 +1,17 @@
 import type { EventGuildShare, GuildAlly } from '@prisma/client';
 import {
+  SHARE_END_DM_MAX,
   canShareEvents,
+  eventNotStarted,
   otherGuild,
   planShares,
   receiverAutoAccepts,
+  shareEndDecision,
+  shareEndStatus,
+  signUpsFromServer,
+  type ShareEnd,
+  type ShareEndRefusal,
+  type ShareEndedPayload,
   type SharePlan,
   type ShareNoticeEvent,
   type ShareNoticePayload,
@@ -12,6 +20,7 @@ import {
 import { prisma } from './prisma.js';
 import { triggerBot } from './triggerBot.js';
 import { toGuildDto } from './allies.js';
+import { announceWaitlistMoves, fillFromWaitlist, lockEvent } from './waitlist.js';
 
 // Sharing events with allies (v1.11.0). Rules: packages/shared/src/allies.ts
 // (planShares, withdrawnOnRemoval). Guild ids here are internal Guild.id unless
@@ -134,7 +143,7 @@ export async function shareableAllies(hostDiscordId: string): Promise<ShareableA
 
 /**
  * Ending an alliance withdraws the invitations still waiting between the two
- * orgs, both ways (accepted shares stay until their events end). Returns how
+ * orgs, both ways (accepted shares of upcoming events end too: endSharesOnAllianceEnd). Returns how
  * many were withdrawn.
  */
 export async function withdrawPendingShares(
@@ -174,4 +183,114 @@ export async function withdrawPendingShares(
     notifyShare('withdrawn', s, host, actorUserId);
   }
   return withdrawn;
+}
+
+// ── Ending a share: the host removes an ally, or the ally leaves (v1.71.0) ─────
+
+/**
+ * Ends an accepted share before its event starts (rules: shareEndDecision in
+ * packages/shared/src/allies.ts). In one transaction holding the event row: the
+ * share becomes LEFT or REMOVED (hidden, but a re-invite always waits for
+ * Accept), the sign-ups made from the ally's server come off the roster and the
+ * waitlist moves up. Then the bot takes the event out of the ally's Discord,
+ * DMs the people taken off and posts the notices (/trigger/share-revoked).
+ *
+ * The bot's assistant does the same in apps/bot/src/services/allyShareEndService.ts:
+ * keep the two in step.
+ */
+export async function endShare(
+  shareId: string,
+  end: ShareEnd,
+  actorUserId: string | null,
+  opts: { alliance?: boolean } = {},
+): Promise<{ ok: true; removedCount: number } | { ok: false; refusal: ShareEndRefusal | 'not-found' }> {
+  const found = await prisma.eventGuildShare.findUnique({ where: { id: shareId }, select: { eventId: true } });
+  if (!found) return { ok: false, refusal: 'not-found' };
+  const eventId = found.eventId;
+
+  const result = await prisma.$transaction(async (tx) => {
+    const locked = await lockEvent(tx, eventId);
+    const share = await tx.eventGuildShare.findUnique({
+      where: { id: shareId },
+      include: { guild: { select: { guildId: true } }, event: { select: { status: true, startTime: true } } },
+    });
+    if (!share || !locked) return { ok: false as const, refusal: 'not-found' as const };
+    const d = shareEndDecision(share, share.event, new Date());
+    if (!d.ok) return d;
+    await tx.eventGuildShare.update({
+      where: { id: share.id },
+      data: {
+        status: shareEndStatus(end),
+        respondedAt: new Date(),
+        respondedBy: actorUserId,
+        setupAttempts: 0,
+        nextSetupAt: null,
+      },
+    });
+    const rsvps = await tx.eventRsvp.findMany({ where: { eventId }, select: { userId: true, guildId: true } });
+    const removed = signUpsFromServer(rsvps, share.guild.guildId).map((r) => r.userId);
+    if (removed.length) await tx.eventRsvp.deleteMany({ where: { eventId, userId: { in: removed } } });
+    const moves = await fillFromWaitlist(tx, eventId, locked);
+    return { ok: true as const, removed, moves };
+  });
+  if (!result.ok) return result;
+
+  announceWaitlistMoves(eventId, result.moves);
+  if (result.removed.length > SHARE_END_DM_MAX)
+    console.warn(
+      `[shares] Share ${shareId} ended with ${result.removed.length} sign-ups taken off; only the first ${SHARE_END_DM_MAX} get a DM.`,
+    );
+  const payload: ShareEndedPayload = {
+    end,
+    alliance: !!opts.alliance,
+    actorUserId,
+    removedUserIds: result.removed.slice(0, SHARE_END_DM_MAX),
+    removedCount: result.removed.length,
+  };
+  triggerBot(`/trigger/share-revoked/${shareId}`, payload);
+  return { ok: true, removedCount: result.removed.length };
+}
+
+/**
+ * Ending an alliance also ends the accepted shares between the two orgs, both
+ * ways, for events that haven't started: the side that ended it "left" the
+ * other's events and "removed" the other from its own. Returns how many ended.
+ */
+export async function endSharesOnAllianceEnd(
+  pair: Pick<GuildAlly, 'guildAId' | 'guildBId'>,
+  actorGuildId: string,
+  actorUserId: string | null,
+): Promise<number> {
+  const guilds = await prisma.guild.findMany({
+    where: { id: { in: [pair.guildAId, pair.guildBId] } },
+    select: { id: true, guildId: true },
+  });
+  const discordOf = new Map(guilds.map((g) => [g.id, g.guildId]));
+  const a = discordOf.get(pair.guildAId),
+    b = discordOf.get(pair.guildBId);
+  if (!a || !b) return 0;
+  const now = new Date();
+  const shares = await prisma.eventGuildShare.findMany({
+    where: {
+      status: 'ACCEPTED',
+      event: { status: 'PENDING', startTime: { gt: now } },
+      OR: [
+        { guildId: pair.guildBId, event: { guildId: a } },
+        { guildId: pair.guildAId, event: { guildId: b } },
+      ],
+    },
+    include: { event: { select: { status: true, startTime: true } } },
+  });
+  let ended = 0;
+  for (const s of shares) {
+    if (!eventNotStarted(s.event, now)) continue;
+    // The receiving org ended it: it leaves. The host ended it: it removes the ally.
+    const end: ShareEnd = s.guildId === actorGuildId ? 'left' : 'removed';
+    const r = await endShare(s.id, end, actorUserId, { alliance: true }).catch((err) => {
+      console.error(`[shares] Ending share ${s.id} with the alliance failed:`, err);
+      return null;
+    });
+    if (r?.ok) ended++;
+  }
+  return ended;
 }

@@ -40,7 +40,10 @@
   them, and Confirm re-checks permission and runs the same code as the
   buttons and website (`setRosterRole`, `clickWaitlist`, `leaveRoster`,
   `setupDiscordForEvent`, `syncDiscordEvent`, `cancelEvent`,
-  `setupDiscordForShare` / `handleShareNotice`). Times the model gives are
+  `setupDiscordForShare` / `handleShareNotice`). `share_event` with
+  `stop: true` (v1.71.0) removes an ally from this server's event, or takes
+  this server out of an ally's event (server managers only), through
+  `endShareFromDiscord` (see allies/remove-and-leave.md). Times the model gives are
   the asker's local time (`parseLocalDateTime`; their member-map pin's zone,
   else the server's) and previews show `<t:…>` timestamps. Cancelling works
   for one-off events too (the website only cancels repeating ones). Loot,
