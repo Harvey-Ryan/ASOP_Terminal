@@ -19,6 +19,7 @@ import { WAITLIST_ORDER } from './waitlistService.js';
 import { getGuildDkpLabel } from '../utils/dkpLabel.js';
 import type { EventPoll, EventRole } from '@dem/shared';
 import {
+  CREATABLE_CHANNELS,
   nextOccurrence,
   isRecurType,
   isValidTimeZone,
@@ -174,50 +175,51 @@ async function _setupDiscordForEvent(eventId: string) {
   // ── Forum thread ──────────────────────────────────────────────────────────
 
   if (!threadId) {
-    const forumChannelId = await resolveForumChannelId(event.guildId);
-    console.log(`[setupDiscordForEvent] forumChannelId=${forumChannelId ?? 'null'}`);
-    if (forumChannelId) {
+    // Makes an "events" forum when none is set or the chosen one is gone (v1.71.0).
+    const forum = await ensureForumChannel(event.guildId).catch((err) => {
+      console.error(`[setupDiscordForEvent] Couldn't find or make the event forum in ${event.guildId}:`, err);
+      return null;
+    });
+    console.log(`[setupDiscordForEvent] forum=${forum?.id ?? 'null'}`);
+    if (forum) {
       try {
-        const ch = await client.channels.fetch(forumChannelId);
-        if (ch?.type === ChannelType.GuildForum) {
-          console.log(`[setupDiscordForEvent] fetching image attachment — imageUrl=${event.imageUrl ?? 'null'}`);
-          const imageAttachment = event.imageUrl ? await fetchImageAttachment(event.imageUrl) : null;
-          console.log(
-            `[setupDiscordForEvent] imageAttachment=${imageAttachment ? `ok (${imageAttachment.filename})` : 'null'}`,
-          );
-          const embed = buildRosterEmbed(event, undefined, imageAttachment?.filename, guildTagMap, serverTags);
-          const components = buildRoleButtons(event.id, roles, event.rsvps, event.guildId, !!event.briefingPublishedAt);
-          const thread = await (ch as ForumChannel).threads.create({
-            name: event.name,
-            message: {
-              embeds: [embed],
-              components,
-              files: imageAttachment ? [imageAttachment.builder] : [],
-            },
-          });
-          threadId = thread.id;
-          // The starter message is the first message in the thread
-          const starter = await thread.fetchStarterMessage();
-          rosterMessageId = starter?.id ?? null;
-          // Persist immediately so any concurrent Interested clicks can post to the thread
-          await prisma.event.update({ where: { id: event.id }, data: { threadId, rosterMessageId } });
+        console.log(`[setupDiscordForEvent] fetching image attachment — imageUrl=${event.imageUrl ?? 'null'}`);
+        const imageAttachment = event.imageUrl ? await fetchImageAttachment(event.imageUrl) : null;
+        console.log(
+          `[setupDiscordForEvent] imageAttachment=${imageAttachment ? `ok (${imageAttachment.filename})` : 'null'}`,
+        );
+        const embed = buildRosterEmbed(event, undefined, imageAttachment?.filename, guildTagMap, serverTags);
+        const components = buildRoleButtons(event.id, roles, event.rsvps, event.guildId, !!event.briefingPublishedAt);
+        const thread = await forum.threads.create({
+          name: event.name,
+          message: {
+            embeds: [embed],
+            components,
+            files: imageAttachment ? [imageAttachment.builder] : [],
+          },
+        });
+        threadId = thread.id;
+        // The starter message is the first message in the thread
+        const starter = await thread.fetchStarterMessage();
+        rosterMessageId = starter?.id ?? null;
+        // Persist immediately so any concurrent Interested clicks can post to the thread
+        await prisma.event.update({ where: { id: event.id }, data: { threadId, rosterMessageId } });
 
-          // Post poll below the embed if one was configured
-          const pollDataRaw = event.pollData;
-          if (pollDataRaw) {
-            try {
-              const poll = JSON.parse(pollDataRaw) as EventPoll;
-              await thread.send({
-                poll: {
-                  question: { text: poll.question },
-                  answers: poll.options.map((opt: string) => ({ text: opt })),
-                  duration: poll.duration,
-                  allowMultiselect: poll.allowMultiselect,
-                },
-              });
-            } catch (pollErr) {
-              console.error('[bot] Failed to post poll to thread:', pollErr);
-            }
+        // Post poll below the embed if one was configured
+        const pollDataRaw = event.pollData;
+        if (pollDataRaw) {
+          try {
+            const poll = JSON.parse(pollDataRaw) as EventPoll;
+            await thread.send({
+              poll: {
+                question: { text: poll.question },
+                answers: poll.options.map((opt: string) => ({ text: opt })),
+                duration: poll.duration,
+                allowMultiselect: poll.allowMultiselect,
+              },
+            });
+          } catch (pollErr) {
+            console.error('[bot] Failed to post poll to thread:', pollErr);
           }
         }
       } catch (err) {
@@ -1196,11 +1198,97 @@ export async function shareNextOccurrence(
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function resolveForumChannelId(discordGuildId: string): Promise<string | null> {
-  const guild = await prisma.guild
-    .findUnique({ where: { guildId: discordGuildId }, include: { settings: true } })
-    .catch(() => null);
-  return guild?.settings?.forumChannelId ?? process.env['FORUM_CHANNEL_ID'] ?? null;
+// ── The server's event forum (v1.71.0) ────────────────────────────────────────
+// Events used to get no post at all when no forum was chosen (or the chosen one
+// was deleted): setup failed on every retry until it gave up. Now the bot uses
+// an "events" forum (an existing one by that name, else a new one), saves it as
+// the setting and gives waiting events fresh attempts.
+
+/** One lookup per server at a time, so events set up together make one forum. */
+const forumInFlight = new Map<string, Promise<ForumChannel | null>>();
+
+/** The server's event forum, made and saved if none is set or the chosen one is gone. Null if it can't be had. */
+export function ensureForumChannel(discordGuildId: string): Promise<ForumChannel | null> {
+  let pending = forumInFlight.get(discordGuildId);
+  if (!pending) {
+    pending = findOrCreateForum(discordGuildId).finally(() => forumInFlight.delete(discordGuildId));
+    forumInFlight.set(discordGuildId, pending);
+  }
+  return pending;
+}
+
+async function findOrCreateForum(discordGuildId: string): Promise<ForumChannel | null> {
+  const guild = client.guilds.cache.get(discordGuildId);
+  // Not in that server, or Discord is having an outage there (its channel list can't be trusted).
+  if (!guild?.available) return null;
+  const row = await prisma.guild.findUnique({
+    where: { guildId: discordGuildId },
+    select: { id: true, settings: { select: { forumChannelId: true } } },
+  });
+  if (!row) return null;
+
+  // The chosen forum (or the old FORUM_CHANNEL_ID fallback), looked up in this server's own channels:
+  // no call to Discord, and never a forum of another server.
+  const chosenId = row.settings?.forumChannelId ?? null;
+  for (const id of [chosenId, process.env['FORUM_CHANNEL_ID']]) {
+    const ch = id ? guild.channels.cache.get(id) : undefined;
+    if (ch?.type === ChannelType.GuildForum) return ch;
+  }
+
+  const name = CREATABLE_CHANNELS.forum.name; // "events", the same as the setup checklist's "Create it"
+  let forum = guild.channels.cache.find((c): c is ForumChannel => c.type === ChannelType.GuildForum && c.name === name);
+  const made = !forum;
+  if (!forum) {
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      console.warn(
+        `[ensureForumChannel] No event forum in ${discordGuildId}, and the bot can't make one (Manage Channels)`,
+      );
+      return null;
+    }
+    forum = await guild.channels.create({
+      name,
+      type: ChannelType.GuildForum,
+      reason: 'ASOP: events are posted here (no event forum was chosen)',
+    });
+  }
+
+  await prisma.guildSettings.upsert({
+    where: { guildId: row.id },
+    update: { forumChannelId: forum.id },
+    create: { guildId: row.id, forumChannelId: forum.id },
+  });
+  // Events that gave up waiting for a forum try again, as when one is chosen in settings (lib/guildSettings.ts).
+  await prisma.event.updateMany({
+    where: { guildId: discordGuildId, status: { in: ['PENDING', 'ACTIVE'] }, threadId: null },
+    data: { setupAttempts: 0, nextSetupAt: null },
+  });
+  const why = chosenId ? 'the chosen forum is gone' : 'no forum was chosen';
+  const what = made ? `made #${forum.name}` : `is using the existing #${forum.name}`;
+  console.log(`[ensureForumChannel] ${discordGuildId}: ${why}, so the bot ${what} (${forum.id})`);
+  await prisma.adminLog
+    .create({
+      data: {
+        kind: 'setup.forum',
+        guildId: discordGuildId,
+        guildName: guild.name,
+        summary: `Event forum: ${why}, so the bot ${what}.`,
+        details: JSON.stringify({ channelId: forum.id, made, previous: chosenId }),
+      },
+    })
+    .catch((err) => console.error('[ensureForumChannel] Admin log failed:', err));
+  return forum;
+}
+
+/**
+ * An upcoming event's post was deleted in Discord: forget it, so the scheduler's
+ * setup pass (checkPendingDiscordSetup) posts a new one within a minute (v1.71.0).
+ */
+export async function forgetDeletedEventPost(threadId: string): Promise<void> {
+  const { count } = await prisma.event.updateMany({
+    where: { threadId, status: { in: ['PENDING', 'ACTIVE'] } },
+    data: { threadId: null, rosterMessageId: null, setupAttempts: 0, nextSetupAt: null },
+  });
+  if (count) console.log(`[bot] Event post ${threadId} was deleted in Discord; a new one will be posted`);
 }
 
 async function postEventLink(discordGuildId: string, scheduledEventId: string): Promise<void> {
@@ -1447,31 +1535,32 @@ async function _setupDiscordForShare(shareId: string): Promise<void> {
 
   const discordGuild = await client.guilds.fetch(receivingDiscordGuildId);
 
-  const forumChannelId = await resolveForumChannelId(receivingDiscordGuildId);
-  if (forumChannelId) {
-    const ch = await client.channels.fetch(forumChannelId).catch(() => null);
-    if (ch?.type === ChannelType.GuildForum) {
-      const embed = buildRosterEmbed(event, undefined, imageAttachment?.filename, guildTagMap, serverTags);
-      const components = buildRoleButtons(
-        event.id,
-        roles,
-        event.rsvps,
-        receivingDiscordGuildId,
-        !!event.briefingPublishedAt,
-      );
-      const thread = await (ch as ForumChannel).threads.create({
-        name: event.name,
-        message: {
-          embeds: [embed],
-          components,
-          files: imageAttachment ? [imageAttachment.builder] : [],
-        },
-      });
-      threadId = thread.id;
-      const starter = await thread.fetchStarterMessage().catch(() => null);
-      rosterMessageId = starter?.id ?? null;
-      console.log(`[setupDiscordForShare] thread created in ${receivingDiscordGuildId} — ${threadId}`);
-    }
+  // The accepting server gets an "events" forum too if it has none (v1.71.0).
+  const forum = await ensureForumChannel(receivingDiscordGuildId).catch((err) => {
+    console.error(`[setupDiscordForShare] Couldn't find or make the event forum in ${receivingDiscordGuildId}:`, err);
+    return null;
+  });
+  if (forum) {
+    const embed = buildRosterEmbed(event, undefined, imageAttachment?.filename, guildTagMap, serverTags);
+    const components = buildRoleButtons(
+      event.id,
+      roles,
+      event.rsvps,
+      receivingDiscordGuildId,
+      !!event.briefingPublishedAt,
+    );
+    const thread = await forum.threads.create({
+      name: event.name,
+      message: {
+        embeds: [embed],
+        components,
+        files: imageAttachment ? [imageAttachment.builder] : [],
+      },
+    });
+    threadId = thread.id;
+    const starter = await thread.fetchStarterMessage().catch(() => null);
+    rosterMessageId = starter?.id ?? null;
+    console.log(`[setupDiscordForShare] thread created in ${receivingDiscordGuildId} — ${threadId}`);
   }
 
   if (event.startTime > new Date()) {

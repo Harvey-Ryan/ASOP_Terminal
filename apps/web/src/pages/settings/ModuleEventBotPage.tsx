@@ -187,7 +187,7 @@ export function ModuleEventBotPage() {
                   <label className="text-sm font-medium" htmlFor="forumChannel">
                     Forum Channel
                   </label>
-                  <SettingTooltip content="The Discord forum channel where the bot creates a new thread for each event. The thread displays the event details, roster embed, and loot results. Must be a Forum-type channel — text and announcement channels are not supported here." />
+                  <SettingTooltip content="The Discord forum channel where the bot creates a new thread for each event. The thread displays the event details, roster embed, and loot results. Must be a Forum-type channel — text and announcement channels are not supported here. If none is chosen (or it's deleted), the bot makes one called “events” for the next event." />
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Where the bot posts event threads and roster embeds. Must be a Forum channel.

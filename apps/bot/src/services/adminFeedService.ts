@@ -61,6 +61,8 @@ const POSTED_NOW = [
   'corrections.retired',
   // Ship weapons check (v1.63.0): a game build where our reading disagrees with the files, or agrees again.
   'gametools.weapons',
+  // The bot made (or picked) a server's event forum because none was chosen (v1.71.0).
+  'setup.forum',
 ];
 const CORRECTION_TITLES: Record<string, string> = {
   'corrections.ready': '📝 Correction ready for review',
@@ -94,6 +96,11 @@ async function postLogEntries(channel: SendableChannels): Promise<void> {
         .setColor(e.kind === 'corrections.disputed' || e.kind === 'corrections.recheck' ? COLORS.warn : COLORS.info)
         .setTitle(CORRECTION_TITLES[e.kind]!)
         .setDescription(`${e.summary.slice(0, 3800)}\nReview queue: Tools → Corrections`);
+    } else if (e.kind === 'setup.forum') {
+      embed
+        .setColor(COLORS.info)
+        .setTitle('🗂️ Event forum set up by the bot')
+        .setDescription(`**${e.guildName ?? e.guildId}**\n${e.summary}`);
     } else if (e.kind === 'gametools.weapons') {
       const clear = e.summary.startsWith('All ');
       embed
