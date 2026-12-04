@@ -1521,7 +1521,13 @@ function loadShare(shareId: string) {
   return prisma.eventGuildShare.findUnique({
     where: { id: shareId },
     include: {
-      event: { include: { rsvps: { select: { userId: true, role: true } }, waitlist: WAITLIST_ORDER } },
+      // The roster on the ally's post needs each sign-up's server and maybe, like every other roster.
+      event: {
+        include: {
+          rsvps: { select: { userId: true, role: true, tentative: true, guildId: true } },
+          waitlist: WAITLIST_ORDER,
+        },
+      },
       guild: true,
     },
   });
@@ -1696,6 +1702,12 @@ async function addMissingSharePost(
       );
     return;
   }
+  // Sign-up changes made while the post was being made skipped it (it wasn't linked yet):
+  // redraw it from the roster as it is now, as a new share does.
+  forgetRosterWrites(event.id);
+  scheduleRosterRefresh(event.id).catch((err) =>
+    console.error(`[setupDiscordForShare] Roster refresh failed for ${event.id}:`, err),
+  );
   if (copy.discordEventId) {
     const scheduled = await client.guilds.cache
       .get(receivingDiscordGuildId)

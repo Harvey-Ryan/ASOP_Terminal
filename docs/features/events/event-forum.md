@@ -31,7 +31,12 @@
   up accepted shares whose copy has no post (open events only), with the
   share's own `setupAttempts` backoff; `setupDiscordForShare` then adds the
   post (`addMissingSharePost`, through `createSharePost` like a new share) and
-  links it from that server's Discord event. A deleted ally post is cleared
+  links it from that server's Discord event, then refreshes every roster
+  (sign-up changes made while the post was being made skipped it). The
+  share's event is loaded with each sign-up's `guildId` and `tentative`
+  (`loadShare`): without them the first roster tagged everyone with the host's
+  server and listed maybes as Unassigned (`RsvpEntry` in `embeds.ts` now
+  requires both). A deleted ally post is cleared
   the same way (`forgetDeletedEventPost`). Choosing a forum in settings
   (`applySettingsPatch`) or the bot making one (`ensureForumChannel`) resets
   those shares' attempts too.
