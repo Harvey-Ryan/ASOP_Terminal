@@ -1817,7 +1817,8 @@ export function ServerPage() {
   const myPermsQuery = useQuery({
     queryKey: ['my-permissions', guildId],
     queryFn: () => settingsApi.getMyPermissions(guildId!),
-    enabled: !!guildId && !isDiscordManager,
+    // Everyone: managers need it too for the module switches (dkpEnabled below).
+    enabled: !!guildId,
     staleTime: 5 * 60_000,
   });
   const isManager = isDiscordManager || (myPermsQuery.data?.canManageEvents ?? false);
@@ -1868,20 +1869,16 @@ export function ServerPage() {
     retry: 1,
   });
 
-  const guildSettingsQuery = useQuery({
-    queryKey: ['guild-settings', guildId],
-    queryFn: () => settingsApi.getSettings(guildId!),
-    enabled: !!guildId,
-    staleTime: 5 * 60_000,
-  });
+  // DKP on/off comes from my-permissions, which every member gets (and which
+  // counts a module a platform admin hid as off). The settings route is for
+  // module editors only, so members never saw an open auction here before.
+  const dkpEnabled = myPermsQuery.data?.dkpEnabled ?? false;
 
-  const auctionsLive = useLiveQueries(guildSettingsQuery.data?.dkpEnabled ? [guildId && `auctions:${guildId}`] : [], [
-    ['auctions', guildId],
-  ]);
+  const auctionsLive = useLiveQueries(dkpEnabled ? [guildId && `auctions:${guildId}`] : [], [['auctions', guildId]]);
   const openAuctionQuery = useQuery({
     queryKey: ['auctions', guildId, 'open'],
     queryFn: () => auctionsApi.list(guildId!),
-    enabled: !!guildId && (guildSettingsQuery.data?.dkpEnabled ?? false),
+    enabled: !!guildId && dkpEnabled,
     refetchInterval: auctionsLive ? LIVE_SAFETY_MS : 10_000,
     select: (data) => data.find((a) => a.status === 'OPEN'),
   });
