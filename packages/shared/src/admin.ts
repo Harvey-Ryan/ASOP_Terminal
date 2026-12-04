@@ -195,7 +195,7 @@ export interface ErrorDetailDto {
   recent: ErrorEventDto[];
 }
 
-export const ERROR_SOURCES: readonly ErrorSource[] = ['api', 'bot', 'web', 'sc-data'];
+export const ERROR_SOURCES: readonly ErrorSource[] = ['api', 'bot', 'web', 'sc-data', 'desktop'];
 
 /** What the browser sends to POST /api/client-errors. */
 export interface ClientErrorReport {

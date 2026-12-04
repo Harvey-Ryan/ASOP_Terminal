@@ -98,7 +98,7 @@ function expectContract(method: string, path: string, status: number, body: unkn
   if (!validate) throw new Error(`no schema at ${pointer}`);
   const ok = validate(body);
   expect(ok ? [] : validate.errors, `${method} ${path} ${status} matches the contract`).toEqual([]);
-  if (status === 200) called.add(`${method.toUpperCase()} ${path}`);
+  if (status >= 200 && status < 300) called.add(`${method.toUpperCase()} ${path}`);
 }
 
 /** Operations this file can't call, and where they are covered instead. */
@@ -310,6 +310,10 @@ describe('desktop API contract', () => {
     } finally {
       server.close();
     }
+
+    // Error reports (only sent when the player turned them on).
+    await check('post', '/desktop/errors', '/desktop/errors', 202, token, { message: 'boom', kind: 'error' });
+    await check('post', '/desktop/errors', '/desktop/errors', 400, token, {});
 
     await check('post', '/desktop/sign-out', '/desktop/sign-out', 200, token);
     await check('get', '/desktop/me', '/desktop/me', 401, token);
