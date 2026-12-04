@@ -41,6 +41,41 @@ tournamentRouter.use('/:guildId/tournaments', async (req, res, next) => {
   }
 });
 
+// v1.70.0: "Hide tournament ELO" (GuildSettings.tournamentHideElo) is kept
+// here, not only by the website. While it is on, the routes that show ratings
+// (the rankings, season standings, a player's rating history, a tournament's
+// ELO changes) answer 403 `elo_hidden` to everyone, as the website and the bot
+// already hide them for everyone; members learn the switch from
+// my-permissions. Previously the website read it from the officer-only
+// settings route, so members never got it and saw every rating. Managers can
+// still reset the ratings (DELETE rankings).
+const ELO_ROUTES = [
+  '/:guildId/tournaments/rankings',
+  '/:guildId/tournaments/seasons/:seasonId/standings',
+  '/:guildId/tournaments/players/:discordId/history',
+  '/:guildId/tournaments/:id/elo-summary',
+];
+for (const path of ELO_ROUTES) {
+  tournamentRouter.get(path, async (req, res, next) => {
+    if (!req.session.userId) return next(); // requireAuth on the route answers 401
+    try {
+      const { guildId } = req.params as { guildId: string };
+      const guild = await prisma.guild.findUnique({
+        where: { guildId },
+        select: { settings: { select: { tournamentHideElo: true } } },
+      });
+      if (!guild?.settings?.tournamentHideElo) return next();
+      res.status(403).json({
+        success: false,
+        error: 'ELO is hidden on this server',
+        code: 'elo_hidden',
+      } satisfies ApiResponse & { code: string });
+    } catch (err) {
+      next(err);
+    }
+  });
+}
+
 // Any bracket size 2–64 is valid; the generator uses a rolling-BYE structure (at most
 // 1 BYE per round).  A roster is rejected at start time if countByeRounds(N) > 2.
 const VALID_SIZE_MIN = 4;

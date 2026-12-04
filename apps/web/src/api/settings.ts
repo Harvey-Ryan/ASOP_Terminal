@@ -75,6 +75,8 @@ export interface GuildMyPermissions {
   /** Activity (RoleCall) exists for this server at all (v1.25.0) */
   activityAvailable?: boolean;
   activityHeatmapPublic: boolean;
+  /** "Hide tournament ELO" is on: no ratings anywhere (the API refuses them, v1.70.0) */
+  tournamentHideElo?: boolean;
   tournamentsEnabled: boolean;
   jobsEnabled: boolean;
   /** The AI assistant is offered to this server (v1.56.0 rollout); its settings are for server admins */
