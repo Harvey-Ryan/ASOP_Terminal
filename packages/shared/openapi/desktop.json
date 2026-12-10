@@ -125,7 +125,7 @@
         ],
         "responses": {
           "200": {
-            "description": "text/event-stream: ': ping' comments every 25 s and 'data: {\"refetch\":true}' notices. The server ends it after 30 min; Railway's edge after 15 min. Reconnect.",
+            "description": "text/event-stream: ': ping' comments every 25 s and 'data: {\"refetch\":true,\"kinds\":[...]}' notices (v1.72.0: kinds = the parts that changed, from 'loot' and 'events'; empty or missing = refetch everything). The server ends it after 30 min; Railway's edge after 15 min. Reconnect.",
             "content": {
               "text/event-stream": {
                 "schema": {

@@ -42,7 +42,11 @@
   an event's version is its start time in 2-minute steps, so a small nudge
   doesn't alert twice. Dismissing (`OverlayAlertAck`) works across devices.
   `GET /api/desktop/alerts/stream` says "fetch again" on loot changes; the
-  app also fetches every 60 s. Which kinds a person gets:
+  app also fetches every 60 s. Each notice names the kinds that changed
+  (v1.72.0, `streamNotice` in `desktop.ts`: `{"refetch":true,"kinds":["events","loot"]}`),
+  so an app refetches only those parts; `refetch` stays for older apps, and an
+  empty list means refetch everything. A new live topic for the stream gets its
+  kind in `NOTICE_KIND_OF_TOPIC` (and `STREAM_NOTICE_KINDS`). Which kinds a person gets:
   `UserNotificationPrefs.overlay*`.
 - Your data: export and delete cover every desktop model (tokens are listed
   without their hash).

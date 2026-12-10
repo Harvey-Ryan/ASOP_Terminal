@@ -633,3 +633,29 @@ export interface DesktopPresenceDto {
   me: { sharing: boolean; inGame: boolean };
   players: DesktopPresencePlayerDto[];
 }
+
+// ---- Live notice kinds (v1.72.0) -------------------------------------------------------------
+
+/** What a desktop stream notice can be about: the app refetches only the parts that care. */
+export const STREAM_NOTICE_KINDS = ['loot', 'events'] as const;
+export type StreamNoticeKind = (typeof STREAM_NOTICE_KINDS)[number];
+
+const NOTICE_KIND_OF_TOPIC: Record<string, StreamNoticeKind> = {
+  'loot-guild': 'loot',
+  'events-guild': 'events',
+};
+
+/**
+ * The `data:` of one `/desktop/alerts/stream` notice for the live topics that changed:
+ * `{"refetch":true,"kinds":[...]}`. `refetch` stays for apps that read only it; `kinds`
+ * (sorted, no repeats) is empty when no topic maps to a known kind, which apps treat as
+ * "refetch everything".
+ */
+export function streamNotice(topics: Iterable<string>): string {
+  const kinds = new Set<StreamNoticeKind>();
+  for (const topic of topics) {
+    const kind = NOTICE_KIND_OF_TOPIC[topic.split(':', 1)[0] ?? ''];
+    if (kind) kinds.add(kind);
+  }
+  return JSON.stringify({ refetch: true, kinds: [...kinds].sort() });
+}
