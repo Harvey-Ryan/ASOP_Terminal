@@ -22,9 +22,7 @@
         "summary": "Overlay alerts to show now",
         "security": [
           {
-            "desktopToken": [
-              "alerts:read"
-            ]
+            "desktopToken": ["alerts:read"]
           }
         ],
         "responses": {
@@ -34,11 +32,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data",
-                    "serverNow"
-                  ],
+                  "required": ["success", "data", "serverNow"],
                   "properties": {
                     "success": {
                       "const": true
@@ -73,9 +67,7 @@
         "summary": "Dismiss an alert on every device",
         "security": [
           {
-            "desktopToken": [
-              "alerts:read"
-            ]
+            "desktopToken": ["alerts:read"]
           }
         ],
         "responses": {
@@ -98,9 +90,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "id"
-                ],
+                "required": ["id"],
                 "properties": {
                   "id": {
                     "type": "string"
@@ -118,14 +108,12 @@
         "summary": "Server-sent 'fetch again' notices",
         "security": [
           {
-            "desktopToken": [
-              "alerts:read"
-            ]
+            "desktopToken": ["alerts:read"]
           }
         ],
         "responses": {
           "200": {
-            "description": "text/event-stream: ': ping' comments every 25 s and 'data: {\"refetch\":true}' notices. The server ends it after 30 min; Railway's edge after 15 min. Reconnect.",
+            "description": "text/event-stream: ': ping' comments every 25 s and 'data: {\"refetch\":true,\"kinds\":[...]}' notices (v1.72.0: kinds = the parts that changed, from 'loot' and 'events'; empty or missing = refetch everything). The server ends it after 30 min; Railway's edge after 15 min. Reconnect.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -176,9 +164,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "enum": [
-                "asop-overlay"
-              ]
+              "enum": ["asop-overlay"]
             }
           },
           {
@@ -187,10 +173,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": [
-                "stable",
-                "beta"
-              ]
+              "enum": ["stable", "beta"]
             }
           }
         ]
@@ -202,9 +185,7 @@
         "summary": "Upload owned-blueprint changes",
         "security": [
           {
-            "desktopToken": [
-              "blueprints:write"
-            ]
+            "desktopToken": ["blueprints:write"]
           }
         ],
         "responses": {
@@ -214,10 +195,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -249,10 +227,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "batchId",
-                  "changes"
-                ],
+                "required": ["batchId", "changes"],
                 "properties": {
                   "batchId": {
                     "type": "string",
@@ -276,9 +251,7 @@
         "summary": "The person's own owned-blueprint rows",
         "security": [
           {
-            "desktopToken": [
-              "blueprints:read"
-            ]
+            "desktopToken": ["blueprints:read"]
           }
         ],
         "responses": {
@@ -288,10 +261,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -328,10 +298,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -381,10 +348,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -417,9 +381,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "deviceCode"
-                ],
+                "required": ["deviceCode"],
                 "properties": {
                   "deviceCode": {
                     "type": "string"
@@ -440,9 +402,7 @@
         "summary": "The person's ASOP servers and whether they can see blueprints there",
         "security": [
           {
-            "desktopToken": [
-              "blueprints:read"
-            ]
+            "desktopToken": ["blueprints:read"]
           }
         ],
         "responses": {
@@ -452,10 +412,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -489,9 +446,7 @@
         "summary": "Who in a server owns a blueprint (self-reported)",
         "security": [
           {
-            "desktopToken": [
-              "blueprints:read"
-            ]
+            "desktopToken": ["blueprints:read"]
           }
         ],
         "responses": {
@@ -501,10 +456,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -556,9 +508,7 @@
         "summary": "Sign up or say maybe (the website's handler)",
         "security": [
           {
-            "desktopToken": [
-              "events:write"
-            ]
+            "desktopToken": ["events:write"]
           }
         ],
         "responses": {
@@ -568,10 +518,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -627,10 +574,7 @@
                 "required": [],
                 "properties": {
                   "role": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": ["string", "null"]
                   },
                   "tentative": {
                     "type": "boolean"
@@ -646,9 +590,7 @@
         "summary": "Leave the event",
         "security": [
           {
-            "desktopToken": [
-              "events:write"
-            ]
+            "desktopToken": ["events:write"]
           }
         ],
         "responses": {
@@ -658,10 +600,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -710,9 +649,7 @@
         "summary": "Join a role's waitlist",
         "security": [
           {
-            "desktopToken": [
-              "events:write"
-            ]
+            "desktopToken": ["events:write"]
           }
         ],
         "responses": {
@@ -722,10 +659,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -778,9 +712,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "role"
-                ],
+                "required": ["role"],
                 "properties": {
                   "role": {
                     "type": "string"
@@ -796,9 +728,7 @@
         "summary": "Leave the waitlist",
         "security": [
           {
-            "desktopToken": [
-              "events:write"
-            ]
+            "desktopToken": ["events:write"]
           }
         ],
         "responses": {
@@ -808,10 +738,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -875,9 +802,7 @@
         "summary": "Recent loot rolls (Home panel)",
         "security": [
           {
-            "desktopToken": [
-              "loot:read"
-            ]
+            "desktopToken": ["loot:read"]
           }
         ],
         "responses": {
@@ -887,10 +812,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -953,10 +875,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -987,9 +906,7 @@
         "summary": "Who is in game (opt-in)",
         "security": [
           {
-            "desktopToken": [
-              "presence:read"
-            ]
+            "desktopToken": ["presence:read"]
           }
         ],
         "responses": {
@@ -999,10 +916,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -1031,9 +945,7 @@
         "summary": "Presence heartbeat",
         "security": [
           {
-            "desktopToken": [
-              "presence:write"
-            ]
+            "desktopToken": ["presence:write"]
           }
         ],
         "responses": {
@@ -1043,10 +955,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -1078,10 +987,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "inGame",
-                  "sharing"
-                ],
+                "required": ["inGame", "sharing"],
                 "properties": {
                   "inGame": {
                     "type": "boolean"
@@ -1127,9 +1033,7 @@
         "summary": "One-time code for a signed-in website link",
         "security": [
           {
-            "desktopToken": [
-              "web:link"
-            ]
+            "desktopToken": ["web:link"]
           }
         ],
         "responses": {
@@ -1139,10 +1043,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
+                  "required": ["success", "data"],
                   "properties": {
                     "success": {
                       "const": true
@@ -1266,9 +1167,7 @@
       },
       "Ok": {
         "type": "object",
-        "required": [
-          "success"
-        ],
+        "required": ["success"],
         "properties": {
           "success": {
             "const": true
@@ -1295,13 +1194,7 @@
       },
       "DeviceLinkStart": {
         "type": "object",
-        "required": [
-          "deviceCode",
-          "userCode",
-          "verifyUrl",
-          "expiresIn",
-          "interval"
-        ],
+        "required": ["deviceCode", "userCode", "verifyUrl", "expiresIn", "interval"],
         "properties": {
           "deviceCode": {
             "type": "string"
@@ -1324,13 +1217,7 @@
       },
       "DeviceToken": {
         "type": "object",
-        "required": [
-          "token",
-          "deviceId",
-          "scopes",
-          "discordId",
-          "username"
-        ],
+        "required": ["token", "deviceId", "scopes", "discordId", "username"],
         "properties": {
           "token": {
             "type": "string",
@@ -1355,13 +1242,7 @@
       },
       "Access": {
         "type": "object",
-        "required": [
-          "guildId",
-          "name",
-          "tag",
-          "tier",
-          "modules"
-        ],
+        "required": ["guildId", "name", "tag", "tier", "modules"],
         "properties": {
           "guildId": {
             "type": "string"
@@ -1374,21 +1255,11 @@
           },
           "tier": {
             "type": "string",
-            "enum": [
-              "manager",
-              "creator",
-              "viewer",
-              "member"
-            ]
+            "enum": ["manager", "creator", "viewer", "member"]
           },
           "modules": {
             "type": "object",
-            "required": [
-              "events",
-              "loot",
-              "jobs",
-              "market"
-            ],
+            "required": ["events", "loot", "jobs", "market"],
             "properties": {
               "events": {
                 "type": "boolean"
@@ -1409,14 +1280,7 @@
       },
       "Me": {
         "type": "object",
-        "required": [
-          "discordId",
-          "username",
-          "deviceId",
-          "scopes",
-          "access",
-          "serversUnavailable"
-        ],
+        "required": ["discordId", "username", "deviceId", "scopes", "access", "serversUnavailable"],
         "properties": {
           "discordId": {
             "type": "string"
@@ -1447,11 +1311,7 @@
       },
       "WebLink": {
         "type": "object",
-        "required": [
-          "code",
-          "path",
-          "expiresAt"
-        ],
+        "required": ["code", "path", "expiresAt"],
         "properties": {
           "code": {
             "type": "string",
@@ -1472,11 +1332,7 @@
         "oneOf": [
           {
             "type": "object",
-            "required": [
-              "manifest",
-              "signature",
-              "keyId"
-            ],
+            "required": ["manifest", "signature", "keyId"],
             "properties": {
               "manifest": {
                 "type": "string"
@@ -1491,9 +1347,7 @@
           },
           {
             "type": "object",
-            "required": [
-              "release"
-            ],
+            "required": ["release"],
             "properties": {
               "release": {
                 "type": "null"
@@ -1504,13 +1358,7 @@
       },
       "BlueprintChangeIn": {
         "type": "object",
-        "required": [
-          "name",
-          "owned",
-          "changedAt",
-          "source",
-          "channel"
-        ],
+        "required": ["name", "owned", "changedAt", "source", "channel"],
         "properties": {
           "name": {
             "type": "string",
@@ -1528,36 +1376,20 @@
           },
           "source": {
             "type": "string",
-            "enum": [
-              "MANUAL",
-              "LOG",
-              "IMPORT"
-            ]
+            "enum": ["MANUAL", "LOG", "IMPORT"]
           },
           "channel": {
             "type": "string",
-            "enum": [
-              "LIVE",
-              "HOTFIX"
-            ]
+            "enum": ["LIVE", "HOTFIX"]
           },
           "gameBuild": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           }
         }
       },
       "BlueprintSyncResult": {
         "type": "object",
-        "required": [
-          "batchId",
-          "applied",
-          "stale",
-          "unresolved",
-          "rejected"
-        ],
+        "required": ["batchId", "applied", "stale", "unresolved", "rejected"],
         "properties": {
           "batchId": {
             "type": "string"
@@ -1575,10 +1407,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": [
-                "index",
-                "error"
-              ],
+              "required": ["index", "error"],
               "properties": {
                 "index": {
                   "type": "integer"
@@ -1593,15 +1422,7 @@
       },
       "OwnedBlueprint": {
         "type": "object",
-        "required": [
-          "name",
-          "nameKey",
-          "blueprintUuid",
-          "owned",
-          "changedAt",
-          "source",
-          "channel"
-        ],
+        "required": ["name", "nameKey", "blueprintUuid", "owned", "changedAt", "source", "channel"],
         "properties": {
           "name": {
             "type": "string"
@@ -1610,10 +1431,7 @@
             "type": "string"
           },
           "blueprintUuid": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "owned": {
             "type": "boolean"
@@ -1632,12 +1450,7 @@
       },
       "BlueprintGuild": {
         "type": "object",
-        "required": [
-          "guildId",
-          "name",
-          "canViewBlueprints",
-          "sharing"
-        ],
+        "required": ["guildId", "name", "canViewBlueprints", "sharing"],
         "properties": {
           "guildId": {
             "type": "string"
@@ -1655,11 +1468,7 @@
       },
       "BlueprintOwners": {
         "type": "object",
-        "required": [
-          "name",
-          "owners",
-          "selfReported"
-        ],
+        "required": ["name", "owners", "selfReported"],
         "properties": {
           "name": {
             "type": "string"
@@ -1671,11 +1480,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": [
-                "discordId",
-                "name",
-                "since"
-              ],
+              "required": ["discordId", "name", "since"],
               "properties": {
                 "discordId": {
                   "type": "string"
@@ -1694,27 +1499,14 @@
       },
       "Alert": {
         "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "title",
-          "body",
-          "guildId",
-          "at",
-          "expiresAt",
-          "url"
-        ],
+        "required": ["id", "kind", "title", "body", "guildId", "at", "expiresAt", "url"],
         "properties": {
           "id": {
             "type": "string"
           },
           "kind": {
             "type": "string",
-            "enum": [
-              "event.starting",
-              "trade.request",
-              "loot.open"
-            ]
+            "enum": ["event.starting", "trade.request", "loot.open"]
           },
           "title": {
             "type": "string"
@@ -1723,10 +1515,7 @@
             "type": "string"
           },
           "guildId": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "at": {
             "type": "string",
@@ -1737,10 +1526,7 @@
             "format": "date-time"
           },
           "url": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           }
         },
         "description": "OverlayAlertDto"
@@ -1777,10 +1563,7 @@
             "type": "string"
           },
           "eventName": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "itemName": {
             "type": "string"
@@ -1793,10 +1576,7 @@
           },
           "winner": {
             "type": "object",
-            "required": [
-              "discordId",
-              "username"
-            ],
+            "required": ["discordId", "username"],
             "properties": {
               "discordId": {
                 "type": "string"
@@ -1807,26 +1587,17 @@
             }
           },
           "rollValue": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": ["number", "null"]
           },
           "dkpSpent": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": ["number", "null"]
           },
           "assignedAt": {
             "type": "string",
             "format": "date-time"
           },
           "delivered": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": ["boolean", "null"]
           },
           "mine": {
             "type": "boolean"
@@ -1836,12 +1607,7 @@
       },
       "LootRecent": {
         "type": "object",
-        "required": [
-          "serverNow",
-          "hiddenGuilds",
-          "serversUnavailable",
-          "rolls"
-        ],
+        "required": ["serverNow", "hiddenGuilds", "serversUnavailable", "rolls"],
         "properties": {
           "serverNow": {
             "type": "string",
@@ -1864,14 +1630,7 @@
       },
       "PresencePlayer": {
         "type": "object",
-        "required": [
-          "discordId",
-          "username",
-          "rsiHandle",
-          "guildTags",
-          "since",
-          "lastSeen"
-        ],
+        "required": ["discordId", "username", "rsiHandle", "guildTags", "since", "lastSeen"],
         "properties": {
           "discordId": {
             "type": "string"
@@ -1880,10 +1639,7 @@
             "type": "string"
           },
           "rsiHandle": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "guildTags": {
             "type": "array",
@@ -1892,10 +1648,7 @@
             }
           },
           "since": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time"
           },
           "lastSeen": {
@@ -1906,10 +1659,7 @@
       },
       "PresenceMe": {
         "type": "object",
-        "required": [
-          "sharing",
-          "inGame"
-        ],
+        "required": ["sharing", "inGame"],
         "properties": {
           "sharing": {
             "type": "boolean"
@@ -1921,13 +1671,7 @@
       },
       "Presence": {
         "type": "object",
-        "required": [
-          "serverNow",
-          "hiddenGuilds",
-          "serversUnavailable",
-          "me",
-          "players"
-        ],
+        "required": ["serverNow", "hiddenGuilds", "serversUnavailable", "me", "players"],
         "properties": {
           "serverNow": {
             "type": "string",
@@ -1953,11 +1697,7 @@
       },
       "PresenceWritten": {
         "type": "object",
-        "required": [
-          "serverNow",
-          "me",
-          "written"
-        ],
+        "required": ["serverNow", "me", "written"],
         "properties": {
           "serverNow": {
             "type": "string",
@@ -1973,9 +1713,7 @@
       },
       "WebsiteEvent": {
         "type": "object",
-        "required": [
-          "id"
-        ],
+        "required": ["id"],
         "properties": {
           "id": {
             "type": "string"
@@ -1985,40 +1723,26 @@
       },
       "DesktopErrorReport": {
         "type": "object",
-        "required": [
-          "message"
-        ],
+        "required": ["message"],
         "properties": {
           "message": {
             "type": "string",
             "description": "Up to 2000 characters kept"
           },
           "stack": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "A Python traceback; up to 8000 characters kept"
           },
           "kind": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "crash | error | warning (warning is stored as a warning)"
           },
           "ref": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "ASOP's X-Request-Id when the error came from one of its answers"
           },
           "version": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "The app's version"
           }
         }
