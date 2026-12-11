@@ -194,6 +194,7 @@ describe('desktop API contract', () => {
     vi.stubEnv('DESKTOP_TABS', 'on');
     vi.stubEnv('DESKTOP_WEB_LINK', 'on');
     vi.stubEnv('DESKTOP_HELP', 'on');
+    vi.stubEnv('DESKTOP_PARTIES', 'on');
     const H = await createGuild({ name: 'Host' });
     await createGuildSettings(H.id, { viewerRoles: '["view"]', allianceTag: 'HST' });
     const me = await person('Member');
@@ -316,6 +317,41 @@ describe('desktop API contract', () => {
     await check('get', '/desktop/help', '/desktop/help', 200, token);
     await check('delete', '/desktop/help', '/desktop/help', 200, token);
     await check('post', '/desktop/help/{id}/onit', '/desktop/help/nope/onit', 404, token);
+
+    // Parties (v1.75.0): Member makes one, Filler is in it, then taken out, asks back in and is let in.
+    type PartyWrite = { done: string; state: { party: { code: string } } };
+    const made = (await check('post', '/desktop/party', '/desktop/party', 200, token, { private: true }))
+      .data as PartyWrite;
+    await check('patch', '/desktop/party', '/desktop/party', 200, token, { private: false });
+    const party = await prisma.party.findFirstOrThrow({ where: { leaderId: me.id } });
+    await prisma.partyMember.create({ data: { discordId: filler.id, partyId: party.id, username: filler.name } });
+    const fillerPath = `/desktop/party/members/${filler.id}`;
+    await check('patch', '/desktop/party/members/{discordId}', fillerPath, 200, token, { squad: 'A', squadLead: true });
+    await check('put', '/desktop/party/beat', '/desktop/party/beat', 200, token, {
+      away: false,
+      vitals: { health: 80 },
+    });
+    await check('get', '/desktop/party', '/desktop/party', 200, token);
+    await check('post', '/desktop/party/invites', '/desktop/party/invites', 200, token, { discordId: filler.id });
+    // Taking someone out gives the party a new code.
+    const out = (await check('delete', '/desktop/party/members/{discordId}', fillerPath, 200, token))
+      .data as PartyWrite;
+    expect(out.state.party.code).not.toBe(made.state.party.code);
+    await check('post', '/desktop/party/join', '/desktop/party/join', 200, token, { code: out.state.party.code });
+    const joinAsk = await prisma.partyAsk.create({
+      data: {
+        partyId: party.id,
+        kind: 'request',
+        fromId: filler.id,
+        fromName: filler.name,
+        toId: me.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await check('post', '/desktop/party/asks/{id}', `/desktop/party/asks/${joinAsk.id}`, 200, token, { yes: true });
+    await check('post', '/desktop/party/end', '/desktop/party/end', 200, token);
+    await check('post', '/desktop/party/leave', '/desktop/party/leave', 200, token);
+    await check('post', '/desktop/party/join', '/desktop/party/join', 404, token, { code: 'ZZZ-ZZZ' });
 
     // Overlay tabs (reads).
     await check('get', '/desktop/loot', '/desktop/loot', 200, token);

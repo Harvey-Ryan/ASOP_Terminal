@@ -969,3 +969,4 @@ export * from './refinery.js';
 export * from './desktop.js';
 export * from './desktopTabs.js';
 export * from './desktopHelp.js';
+export * from './desktopParty.js';

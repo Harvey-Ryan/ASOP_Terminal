@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ASOP desktop API (/api/desktop)",
-    "version": "1.74.0",
+    "version": "1.75.0",
     "description": "Every route under /api/desktop, the API desktop apps (ASOP Overlay) use. ASOP Terminal owns this file;\nthe app keeps a pinned copy (smart-citizen-ASOP docs/api/) and its CI fails when that copy and this one differ.\nThe overlay tab routes are described in desktop-tabs.json and referenced from here.\n\nRules: a route under /api/desktop is added here in the same pull request (apps/api desktopContract.test.ts\nfails otherwise, and checks real answers against these schemas). Answers may gain fields; a field is never\nremoved or retyped while an app version that reads it is supported. Token routes answer 401 when the token\nis missing, revoked or idle for 90 days, and 403 code missing_scope when it lacks the scope listed."
   },
   "servers": [
@@ -113,7 +113,7 @@
         ],
         "responses": {
           "200": {
-            "description": "text/event-stream: ': ping' comments every 25 s and 'data: {\"refetch\":true,\"kinds\":[...]}' notices (v1.72.0: kinds = the parts that changed, from 'loot', 'events' and (v1.74.0, tokens with help:read) 'help'; empty or missing = refetch everything). The server ends it after 30 min; Railway's edge after 15 min. Reconnect.",
+            "description": "text/event-stream: ': ping' comments every 25 s and 'data: {\"refetch\":true,\"kinds\":[...]}' notices (v1.72.0: kinds = the parts that changed, from 'loot', 'events' and (v1.74.0, tokens with help:read) 'help' and (v1.75.0, tokens with party:read) 'party'; empty or missing = refetch everything). The server ends it after 30 min; Railway's edge after 15 min. Reconnect.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -1170,6 +1170,708 @@
         }
       }
     },
+    "/desktop/party": {
+      "get": {
+        "operationId": "party",
+        "summary": "Your party and asks (invites to you, requests to the party you lead, notes sent once)",
+        "description": "Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:read"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyState"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "newParty",
+        "summary": "Make a new party, with you as leader (you leave the one you were in)",
+        "description": "Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "private": {
+                    "type": "boolean",
+                    "description": "Join by request to the leader"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "partyPrivate",
+        "summary": "The leader makes the party private or open",
+        "description": "Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["private"],
+                "properties": {
+                  "private": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/desktop/party/asks/{id}": {
+      "post": {
+        "operationId": "answerPartyAsk",
+        "summary": "Yes or no on an invite to you, or (the leader) on a request to join",
+        "description": "404 code gone when it has run out. Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["yes"],
+                "properties": {
+                  "yes": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/desktop/party/beat": {
+      "put": {
+        "operationId": "partyBeat",
+        "summary": "The heartbeat while in a party (every beatMs); answers the state",
+        "description": "No answer for 45 s = gone; gone 15 min = out of the party. Sends no live notice. Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyState"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["away"],
+                "properties": {
+                  "away": {
+                    "type": "boolean"
+                  },
+                  "vitals": {
+                    "type": ["object", "null"],
+                    "description": "health, oxygen, fuel (0-100); left out or null = not shared",
+                    "properties": {
+                      "health": {
+                        "type": "number"
+                      },
+                      "oxygen": {
+                        "type": "number"
+                      },
+                      "fuel": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/desktop/party/end": {
+      "post": {
+        "operationId": "endParty",
+        "summary": "The leader ends the party for everyone",
+        "description": "Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/desktop/party/invites": {
+      "post": {
+        "operationId": "partyInvite",
+        "summary": "Invite someone in a server where you are a viewer into your party",
+        "description": "404 code gone when they aren't in your servers. A private party: its leader only (403). Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["discordId"],
+                "properties": {
+                  "discordId": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/desktop/party/join": {
+      "post": {
+        "operationId": "joinParty",
+        "summary": "Join a party by its code (a private one: ask its leader)",
+        "description": "Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["code"],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "description": "ABC-DEF, any case, dash optional"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/desktop/party/leave": {
+      "post": {
+        "operationId": "leaveParty",
+        "summary": "Leave your party (or take back a request to join one)",
+        "description": "Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/desktop/party/members/{discordId}": {
+      "patch": {
+        "operationId": "changePartyMember",
+        "summary": "The leader sets a member's squad, squad lead, or hands them the lead",
+        "description": "Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "squad": {
+                    "type": "string",
+                    "enum": ["", "A", "B", "C", "D", "E", "F"]
+                  },
+                  "squadLead": {
+                    "type": "boolean"
+                  },
+                  "leader": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "discordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "takeOutOfParty",
+        "summary": "The leader takes a member out (the party gets a new code)",
+        "description": "Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyWrite"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "discordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/desktop/presence": {
       "get": {
         "operationId": "presence",
@@ -1503,7 +2205,9 @@
           "web:link",
           "roles:read",
           "help:read",
-          "help:write"
+          "help:write",
+          "party:read",
+          "party:write"
         ]
       },
       "DeviceLinkStart": {
@@ -2386,6 +3090,210 @@
                 "maximum": 100
               }
             }
+          }
+        }
+      },
+      "PartyVitals": {
+        "type": ["object", "null"],
+        "description": "Whole per cent 0-100; only while online or away",
+        "properties": {
+          "health": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "oxygen": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "fuel": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "PartyMember": {
+        "type": "object",
+        "required": [
+          "discordId",
+          "username",
+          "squad",
+          "squadLead",
+          "leader",
+          "you",
+          "state",
+          "goneMinutes",
+          "vitals",
+          "vitalsAt",
+          "help"
+        ],
+        "properties": {
+          "discordId": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "squad": {
+            "type": "string",
+            "enum": ["", "A", "B", "C", "D", "E", "F"]
+          },
+          "squadLead": {
+            "type": "boolean"
+          },
+          "leader": {
+            "type": "boolean"
+          },
+          "you": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["online", "away", "gone"]
+          },
+          "goneMinutes": {
+            "type": ["integer", "null"]
+          },
+          "vitals": {
+            "$ref": "#/components/schemas/PartyVitals"
+          },
+          "vitalsAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "help": {
+            "type": "boolean",
+            "description": "They have an open help call"
+          }
+        }
+      },
+      "PartyView": {
+        "type": "object",
+        "required": ["code", "private", "youLead", "leaderId", "leadSquad", "max", "squads", "members"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{3}-[A-Z0-9]{3}$"
+          },
+          "private": {
+            "type": "boolean"
+          },
+          "youLead": {
+            "type": "boolean"
+          },
+          "leaderId": {
+            "type": "string"
+          },
+          "leadSquad": {
+            "type": "string",
+            "enum": ["", "A", "B", "C", "D", "E", "F"]
+          },
+          "max": {
+            "type": "integer"
+          },
+          "squads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyMember"
+            }
+          }
+        }
+      },
+      "PartyAsk": {
+        "type": "object",
+        "required": ["id", "kind", "fromId", "fromName", "at", "expiresAt"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["invite", "request", "yes", "no", "out", "ended"],
+            "description": "invite and request are answered with POST /desktop/party/asks/{id}; the rest are notes, sent once"
+          },
+          "fromId": {
+            "type": "string"
+          },
+          "fromName": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PartyState": {
+        "type": "object",
+        "description": "DesktopPartyDto",
+        "required": ["serverNow", "party", "asks", "beatMs"],
+        "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "party": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartyView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyAsk"
+            }
+          },
+          "beatMs": {
+            "type": "integer",
+            "description": "Heartbeat interval while in a party"
+          }
+        }
+      },
+      "PartyWrite": {
+        "type": "object",
+        "description": "DesktopPartyWriteDto",
+        "required": ["done", "state"],
+        "properties": {
+          "done": {
+            "type": "string",
+            "enum": [
+              "new",
+              "joined",
+              "asked",
+              "already",
+              "left",
+              "unasked",
+              "none",
+              "ended",
+              "private",
+              "open",
+              "changed",
+              "out",
+              "invited",
+              "no",
+              "let-in"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/PartyState"
           }
         }
       }

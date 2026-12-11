@@ -29,6 +29,9 @@ export const DESKTOP_SCOPES = [
   // v1.74.0: help calls (see and answer org mates' calls; open, update and cancel your own). Also needs DESKTOP_HELP=on.
   'help:read',
   'help:write',
+  // v1.75.0: parties (see your party and asks; make, join, run and leave one, heartbeat). Also needs DESKTOP_PARTIES=on.
+  'party:read',
+  'party:write',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 
@@ -677,7 +680,7 @@ export function memberRoleList(
 // ---- Live notice kinds (v1.72.0) -------------------------------------------------------------
 
 /** What a desktop stream notice can be about: the app refetches only the parts that care. */
-export const STREAM_NOTICE_KINDS = ['loot', 'events', 'help'] as const;
+export const STREAM_NOTICE_KINDS = ['loot', 'events', 'help', 'party'] as const;
 export type StreamNoticeKind = (typeof STREAM_NOTICE_KINDS)[number];
 
 const NOTICE_KIND_OF_TOPIC: Record<string, StreamNoticeKind> = {
@@ -685,6 +688,8 @@ const NOTICE_KIND_OF_TOPIC: Record<string, StreamNoticeKind> = {
   'events-guild': 'events',
   // v1.74.0: help calls (one topic for every call: who sees which is checked when the app refetches).
   help: 'help',
+  // v1.75.0: your party, or an ask for you, changed (one topic per person).
+  'party-me': 'party',
 };
 
 /**

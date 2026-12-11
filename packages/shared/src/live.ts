@@ -29,6 +29,8 @@ export interface LiveLookups {
   auctionGuild(auctionId: string): Promise<string | null>;
   /** Event id → its host's Discord server id */
   eventGuild(eventId: string): Promise<string | null>;
+  /** Party id → the Discord ids of its members now (v1.75.0; never cached: members come and go) */
+  partyMembers?(partyId: string): Promise<string[]>;
 }
 
 interface LiveModelSpec {
@@ -82,7 +84,25 @@ export const LIVE_MODELS: Record<string, LiveModelSpec> = {
   // Live readings (vitals, game server) are written without a notice (lib/desktopHelp.ts).
   HelpCall: { keys: ['id'], topics: async () => [HELP_TOPIC] },
   HelpOnIt: { keys: ['helpCallId'], topics: async () => [HELP_TOPIC] },
+  // Parties (v1.75.0): one topic per person ("your party, or an ask for you, changed"), for every
+  // member of the party and the one the row is about (someone who just left). Desktop stream only.
+  // Heartbeats (online state, vitals) are written without a notice: members get them on their own beat.
+  Party: {
+    keys: ['id'],
+    topics: async (r, look) => partyMeTopics(look, str(r.id), null),
+  },
+  PartyMember: {
+    keys: ['partyId', 'discordId'],
+    topics: async (r, look) => partyMeTopics(look, str(r.partyId), str(r.discordId)),
+  },
+  PartyAsk: { keys: ['toId'], topics: async (r) => [t('party-me', r.toId)] },
 };
+
+async function partyMeTopics(look: LiveLookups, partyId: string | null, also: string | null) {
+  const ids = new Set<string>(partyId && look.partyMembers ? await look.partyMembers(partyId) : []);
+  if (also) ids.add(also);
+  return [...ids].map((id) => `party-me:${id}`);
+}
 
 /** Topics a browser may ask for. Server-wide ones are checked against the person's servers. */
 const TOPIC_RE = /^(loot|loot-event|trade|loot-guild|auctions):[A-Za-z0-9_-]{1,64}$/;
@@ -265,6 +285,12 @@ export function installLiveUpdates(
         db[delegateOf(model)].findMany({ where, select: Object.fromEntries(keys.map((k) => [k, true])), take: 500 }),
       lookups: {
         itemSession: findUniqueField('LootItem', 'sessionId'),
+        partyMembers: async (partyId) =>
+          (
+            (await db.partyMember.findMany({ where: { partyId }, select: { discordId: true }, take: 50 })) as {
+              discordId: string;
+            }[]
+          ).map((m) => m.discordId),
         lootAuctionSession: findUniqueField('LootAuction', 'sessionId'),
         auctionGuild: findUniqueField('Auction', 'guildId'),
         eventGuild: findUniqueField('Event', 'guildId'),

@@ -1902,6 +1902,63 @@ model HelpOnIt {
   @@index([discordId])
 }
 
+/// Parties (v1.75.0): players flying together, made and run from the desktop
+/// app (docs/features/desktop/parties.md). A 6-letter code anyone can join
+/// with (or ask to, when private); taking someone out gives it a new code.
+/// Nothing about a party is kept once everyone has left it. In Your data.
+model Party {
+  id        String        @id @default(cuid())
+  /// 6 letters/digits (PARTY_CODE_CHARS), shown ABC-DEF
+  code      String        @unique
+  leaderId  String
+  private   Boolean       @default(false)
+  createdAt DateTime      @default(now())
+  members   PartyMember[]
+  asks      PartyAsk[]
+}
+
+/// Parties (v1.75.0): one row per person (one party at a time). lastSeen,
+/// away and vitals come from the app's heartbeat; vitals (health, oxygen,
+/// fuel) are shown only to the party, and go when they leave it.
+model PartyMember {
+  discordId String    @id
+  partyId   String
+  username  String
+  /// "" or A-F
+  squad     String    @default("")
+  squadLead Boolean   @default(false)
+  joinedAt  DateTime  @default(now())
+  lastSeen  DateTime  @default(now())
+  away      Boolean   @default(false)
+  vitals    Json?
+  vitalsAt  DateTime?
+  party     Party     @relation(fields: [partyId], references: [id], onDelete: Cascade)
+
+  @@index([partyId])
+  @@index([lastSeen])
+}
+
+/// Parties (v1.75.0): an invite to someone, a request to join a private
+/// party (to its leader), or a one-time note (yes, no, out, ended). Expires
+/// after PARTY_ASK_MS / PARTY_NOTICE_MS.
+model PartyAsk {
+  id        String   @id @default(cuid())
+  /// null for notes about a party that has ended
+  partyId   String?
+  /// invite | request | yes | no | out | ended
+  kind      String
+  fromId    String
+  fromName  String
+  toId      String
+  at        DateTime @default(now())
+  expiresAt DateTime
+  party     Party?   @relation(fields: [partyId], references: [id], onDelete: Cascade)
+
+  @@index([toId])
+  @@index([fromId])
+  @@index([expiresAt])
+}
+
 /// Overlay tabs (writes): one row per write a desktop app tried as a person
 /// (take/leave a job, pick on their draft turn, event sign-ups), refusals
 /// included, listed to them on the Desktop apps page. A desktop write's
