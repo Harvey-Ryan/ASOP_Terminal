@@ -55,6 +55,10 @@ export interface GuildSettingsData {
   /** Logo for briefings (v1.36.0) */
   logoUrl: string | null;
   allianceTag: string | null;
+  /** Org notice for the game's main menu and the org's hangout (v1.77.0) */
+  gameNotice: string | null;
+  gameNoticeUntil: string | null;
+  gameHangout: string | null;
 }
 
 export interface GuildMyPermissions {

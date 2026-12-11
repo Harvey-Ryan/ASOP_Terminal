@@ -6,7 +6,7 @@
 import { prisma } from './prisma.js';
 import { triggerBot } from './triggerBot.js';
 import { optStr, optStrArr, optBool, optNonNegInt, requireStr, ValidationError } from './validate.js';
-import { safeImageUrl } from '@dem/shared';
+import { GAME_NOTICE_MAX_DAYS, gameNoticeText, hangoutStation, safeImageUrl } from '@dem/shared';
 
 /** The server's briefing logo (v1.36.0): an uploaded image or an https link; '' or null clears it. */
 function optLogo(v: unknown): string | null {
@@ -14,6 +14,33 @@ function optLogo(v: unknown): string | null {
   const url = safeImageUrl(v);
   if (!url) throw new ValidationError('logoUrl must be an uploaded image or an https link');
   return url;
+}
+
+/** The game notice's words (v1.77.0), cleaned for the game; '' or null clears it. */
+function optGameNotice(v: unknown): string | null {
+  if (v === null || v === '') return null;
+  if (typeof v !== 'string') throw new ValidationError('gameNotice must be text');
+  const text = gameNoticeText(v);
+  if (!text) throw new ValidationError('That notice has no letters the game can show. Try plain words.');
+  return text;
+}
+
+/** When the game notice ends (v1.77.0): a time within the next 30 days, or null. */
+function optGameNoticeUntil(v: unknown): Date | null {
+  if (v === null || v === '') return null;
+  const d = typeof v === 'string' ? new Date(v) : null;
+  const max = Date.now() + (GAME_NOTICE_MAX_DAYS + 1) * 86_400_000;
+  if (!d || Number.isNaN(d.getTime()) || d.getTime() > max)
+    throw new ValidationError(`gameNoticeUntil must be a time within the next ${GAME_NOTICE_MAX_DAYS} days`);
+  return d;
+}
+
+/** The org's hangout (v1.77.0): one of HANGOUT_STATIONS, or null. */
+function optHangout(v: unknown): string | null {
+  if (v === null || v === '') return null;
+  const st = hangoutStation(v);
+  if (!st) throw new ValidationError('Pick the hangout from the list of stations');
+  return st;
 }
 
 export type SettingsPatch = {
@@ -53,6 +80,9 @@ export type SettingsPatch = {
   lootDefaultMethod?: string;
   rsiOrgTag?: string | null;
   logoUrl?: string | null;
+  gameNotice?: string | null;
+  gameNoticeUntil?: Date | null;
+  gameHangout?: string | null;
   allianceTag?: string | null;
 };
 
@@ -123,6 +153,9 @@ export function parseSettingsPatch(raw: Record<string, unknown>): SettingsPatch 
         : undefined,
     rsiOrgTag: raw.rsiOrgTag !== undefined ? optStr(raw.rsiOrgTag, 'rsiOrgTag', 20) : undefined,
     logoUrl: raw.logoUrl !== undefined ? optLogo(raw.logoUrl) : undefined,
+    gameNotice: raw.gameNotice !== undefined ? optGameNotice(raw.gameNotice) : undefined,
+    gameNoticeUntil: raw.gameNoticeUntil !== undefined ? optGameNoticeUntil(raw.gameNoticeUntil) : undefined,
+    gameHangout: raw.gameHangout !== undefined ? optHangout(raw.gameHangout) : undefined,
     allianceTag: raw.allianceTag !== undefined ? optStr(raw.allianceTag, 'allianceTag', 4) : undefined,
   };
 }
@@ -146,7 +179,11 @@ export function patchNeedsManager(patch: SettingsPatch): boolean {
     patch.activityEnabled !== undefined ||
     patch.activityHeatmapPublic !== undefined ||
     patch.tournamentsEnabled !== undefined ||
-    patch.jobsEnabled !== undefined
+    patch.jobsEnabled !== undefined ||
+    // Org notices for the game (v1.77.0): words every member's game shows, like Toad Uplink's /ingame.
+    patch.gameNotice !== undefined ||
+    patch.gameNoticeUntil !== undefined ||
+    patch.gameHangout !== undefined
   );
 }
 
@@ -233,6 +270,9 @@ export async function applySettingsPatch(guildId: string, patch: SettingsPatch) 
       ...(patch.lootDefaultMethod !== undefined ? { lootDefaultMethod: patch.lootDefaultMethod } : {}),
       ...(patch.rsiOrgTag !== undefined ? { rsiOrgTag: patch.rsiOrgTag } : {}),
       ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
+      ...(patch.gameNotice !== undefined ? { gameNotice: patch.gameNotice } : {}),
+      ...(patch.gameNoticeUntil !== undefined ? { gameNoticeUntil: patch.gameNoticeUntil } : {}),
+      ...(patch.gameHangout !== undefined ? { gameHangout: patch.gameHangout } : {}),
       ...(patch.allianceTag !== undefined ? { allianceTag: patch.allianceTag } : {}),
     },
     create: {
@@ -273,6 +313,9 @@ export async function applySettingsPatch(guildId: string, patch: SettingsPatch) 
       lootDefaultMethod: patch.lootDefaultMethod ?? 'RANDOM_ROLL',
       rsiOrgTag: patch.rsiOrgTag ?? null,
       logoUrl: patch.logoUrl ?? null,
+      gameNotice: patch.gameNotice ?? null,
+      gameNoticeUntil: patch.gameNoticeUntil ?? null,
+      gameHangout: patch.gameHangout ?? null,
       allianceTag: patch.allianceTag ?? null,
     },
   });
@@ -331,6 +374,9 @@ export async function applySettingsPatch(guildId: string, patch: SettingsPatch) 
     lootDefaultMethod: s.lootDefaultMethod ?? 'RANDOM_ROLL',
     rsiOrgTag: s.rsiOrgTag ?? null,
     logoUrl: s.logoUrl ?? null,
+    gameNotice: s.gameNotice ?? null,
+    gameNoticeUntil: s.gameNoticeUntil?.toISOString() ?? null,
+    gameHangout: s.gameHangout ?? null,
     allianceTag: s.allianceTag ?? null,
   };
 }

@@ -5,7 +5,13 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { DESKTOP_SCOPES } from '@dem/shared';
-import type { DesktopLootRecentDto, DesktopPresenceDto, DesktopAccessDto, DesktopRolesDto } from '@dem/shared';
+import type {
+  DesktopLootRecentDto,
+  DesktopPresenceDto,
+  DesktopAccessDto,
+  DesktopRolesDto,
+  DesktopOrgNoticesDto,
+} from '@dem/shared';
 import { createServer } from '../server/app.js';
 import { resetDiscordRest } from '../lib/discordRest.js';
 import { resetUserGuilds } from '../lib/userGuilds.js';
@@ -218,6 +224,59 @@ describe('GET /me access', () => {
     ]);
     // No viewer or creator roles set: everyone there is a member.
     expect((await access(w.stranger)).map((a) => a.tier)).toEqual(['member']);
+  });
+});
+
+describe('GET /org-notices (v1.77.0)', () => {
+  const notices = async (p: Person) =>
+    (
+      await request(app)
+        .get('/api/desktop/org-notices')
+        .set(auth(await linkDevice(p)))
+        .expect(200)
+    ).body.data as DesktopOrgNoticesDto;
+
+  it('gives the live notice and hangout of each server the reader can see, and nothing else', async () => {
+    const w = await world();
+    const until = new Date(Date.now() + 2 * DAY);
+    await prisma.guildSettings.update({
+      where: { guildId: w.H.id },
+      data: { gameNotice: 'Mining op Saturday', gameNoticeUntil: until, gameHangout: 'Levski (Nyx)' },
+    });
+    // L's notice has ended: only its hangout is left. N has a notice nobody there can view.
+    await prisma.guildSettings.update({
+      where: { guildId: w.L.id },
+      data: { gameNotice: 'Old news', gameNoticeUntil: new Date(Date.now() - 60_000), gameHangout: 'Checkmate (Pyro)' },
+    });
+    await prisma.guildSettings.update({
+      where: { guildId: w.N.id },
+      data: { gameNotice: 'Hidden', gameNoticeUntil: until },
+    });
+    const host = {
+      guildId: w.H.guildId,
+      tag: 'HST',
+      name: 'Host',
+      notice: 'Mining op Saturday',
+      noticeUntil: until.toISOString(),
+      hangout: 'Levski (Nyx)',
+    };
+    expect((await notices(w.viewer)).servers).toEqual([host]);
+    expect((await notices(w.both)).servers).toEqual([
+      host,
+      {
+        guildId: w.L.guildId,
+        tag: 'Loot off',
+        name: 'Loot off',
+        notice: null,
+        noticeUntil: null,
+        hangout: 'Checkmate (Pyro)',
+      },
+    ]);
+    // A member without the viewer role sees none of it; nor does a stranger in a server without viewer roles.
+    expect((await notices(w.plain)).servers).toEqual([]);
+    expect((await notices(w.stranger)).servers).toEqual([]);
+    // A server with nothing set is left out.
+    expect((await notices(w.ally)).servers).toEqual([]);
   });
 });
 

@@ -11,6 +11,13 @@ import { imagesApi } from '@/api/images';
 import { ServerImagePicker } from '@/components/ServerImagePicker';
 import { ChannelSelect } from '@/components/settings/SettingsControls';
 import type { DiscordRoleDto, ServerImageDto } from '@dem/shared';
+import {
+  GAME_NOTICE_DEFAULT_DAYS,
+  GAME_NOTICE_MAX,
+  GAME_NOTICE_MAX_DAYS,
+  HANGOUT_STATIONS,
+  gameNoticeLive,
+} from '@dem/shared';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
@@ -249,6 +256,11 @@ export function BotSettingsPage() {
   const [statusChannelId, setStatusChannelId] = useState<string | null>(null);
   const [starStringsChannelId, setStarStringsChannelId] = useState<string | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  // Org notice for the game (v1.77.0): sent only when touched, so an old end time isn't re-checked.
+  const [gameNotice, setGameNotice] = useState('');
+  const [noticeDays, setNoticeDays] = useState(GAME_NOTICE_DEFAULT_DAYS);
+  const [gameHangout, setGameHangout] = useState<string | null>(null);
+  const [gameTouched, setGameTouched] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
 
@@ -260,6 +272,10 @@ export function BotSettingsPage() {
       setStatusChannelId(saved.statusChannelId ?? null);
       setStarStringsChannelId(saved.starStringsChannelId ?? null);
       setLogoUrl(saved.logoUrl ?? null);
+      const live = saved.gameNotice && gameNoticeLive(saved.gameNoticeUntil, Date.now());
+      setGameNotice(live ? (saved.gameNotice ?? '') : '');
+      setGameHangout(saved.gameHangout ?? null);
+      setGameTouched(false);
       setDirty(false);
     }
   }, [saved]);
@@ -299,6 +315,13 @@ export function BotSettingsPage() {
         statusChannelId,
         starStringsChannelId,
         logoUrl,
+        ...(gameTouched
+          ? {
+              gameNotice: gameNotice.trim() || null,
+              gameNoticeUntil: gameNotice.trim() ? new Date(Date.now() + noticeDays * 86_400_000).toISOString() : null,
+              gameHangout,
+            }
+          : {}),
       } as Partial<GuildSettingsData>),
     onSuccess: (data) => {
       if (data) queryClient.setQueryData(['settings', guildId], data);
@@ -431,6 +454,75 @@ export function BotSettingsPage() {
               }}
               emptyLabel="Remove logo"
             />
+          </div>
+
+          <div className="border-t border-border" />
+
+          {/* Org notice for the game (v1.77.0) */}
+          <div className="space-y-3">
+            <div>
+              <p className="text-sm font-medium">
+                In-Game Notice <span className="font-normal text-muted-foreground">(optional)</span>
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                A line members' desktop app shows on the game's main menu, and the station it marks as your hangout on
+                their star map. Plain letters only: the game can't show emoji.
+              </p>
+              {saved?.gameNotice && gameNoticeLive(saved.gameNoticeUntil, Date.now()) && !gameTouched && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Showing until {new Date(saved.gameNoticeUntil!).toLocaleString()}.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={gameNotice}
+                maxLength={GAME_NOTICE_MAX}
+                onChange={(e) => {
+                  setGameNotice(e.target.value);
+                  setGameTouched(true);
+                  setDirty(true);
+                  setSavedFlash(false);
+                }}
+                placeholder="e.g. Mining op Saturday 8 PM, meet at the hangout"
+                className="min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-ring"
+              />
+              <select
+                aria-label="How long the notice shows"
+                value={noticeDays}
+                onChange={(e) => {
+                  setNoticeDays(Number(e.target.value));
+                  setGameTouched(true);
+                  setDirty(true);
+                  setSavedFlash(false);
+                }}
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                {Array.from({ length: GAME_NOTICE_MAX_DAYS }, (_, i) => i + 1).map((d) => (
+                  <option key={d} value={d}>
+                    {d === 1 ? '1 day' : `${d} days`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <select
+              aria-label="Hangout"
+              value={gameHangout ?? ''}
+              onChange={(e) => {
+                setGameHangout(e.target.value || null);
+                setGameTouched(true);
+                setDirty(true);
+                setSavedFlash(false);
+              }}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              <option value="">No hangout</option>
+              {HANGOUT_STATIONS.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="border-t border-border" />

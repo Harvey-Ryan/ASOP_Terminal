@@ -280,6 +280,51 @@ describe('PATCH /:guildId/settings', () => {
 
     expect(res.status).toBe(403);
   });
+
+  // Org notices for the game (v1.77.0).
+  it('saves the in-game notice cleaned for the game, its end time and the hangout', async () => {
+    const guild = await createGuild();
+    const [agent] = await makeManagerAgent(guild.guildId);
+    const until = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const res = await agent
+      .patch(`/api/guilds/${guild.guildId}/settings`)
+      .send({ gameNotice: '  “Mining op” — Saturday 🚀 {8 PM} ', gameNoticeUntil: until, gameHangout: 'levski' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.gameNotice).toBe('"Mining op" - Saturday 8 PM');
+    expect(res.body.data.gameNoticeUntil).toBe(until);
+    expect(res.body.data.gameHangout).toBe('Levski (Nyx)');
+    const get = await agent.get(`/api/guilds/${guild.guildId}/settings`);
+    expect(get.body.data.gameNotice).toBe(res.body.data.gameNotice);
+
+    const cleared = await agent
+      .patch(`/api/guilds/${guild.guildId}/settings`)
+      .send({ gameNotice: '', gameNoticeUntil: null, gameHangout: null });
+    expect(cleared.body.data).toMatchObject({ gameNotice: null, gameNoticeUntil: null, gameHangout: null });
+  });
+
+  it('refuses a notice with nothing the game can show, a station not on the list, or more than 30 days', async () => {
+    const guild = await createGuild();
+    const [agent] = await makeManagerAgent(guild.guildId);
+    const url = `/api/guilds/${guild.guildId}/settings`;
+    await agent.patch(url).send({ gameNotice: '🚀🚀' }).expect(400);
+    await agent.patch(url).send({ gameHangout: 'My Base' }).expect(400);
+    // Two stations are called Nyx Gateway: the bare name is not enough.
+    await agent.patch(url).send({ gameHangout: 'Nyx Gateway' }).expect(400);
+    await agent
+      .patch(url)
+      .send({ gameNoticeUntil: new Date(Date.now() + 40 * 86_400_000).toISOString() })
+      .expect(400);
+    await agent.patch(url).send({ gameNoticeUntil: 'soon' }).expect(400);
+  });
+
+  it('returns 403 when a non-manager tries to set the in-game notice', async () => {
+    const guild = await createGuild();
+    const user = await createUser();
+    const agent = request.agent(app);
+    await agent.post('/test/login').send({ userId: user.id, managedGuildIds: [] });
+    const res = await agent.patch(`/api/guilds/${guild.guildId}/settings`).send({ gameNotice: 'Hi' });
+    expect(res.status).toBe(403);
+  });
 });
 
 // ── Permission checks using role-based access ──────────────────────────────

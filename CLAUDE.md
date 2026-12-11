@@ -359,6 +359,7 @@ One file per feature, by section (imported, so they load with this file).
 - Home panels: loot, who's in game (v1.69.0): @docs/features/desktop/home-panels.md
 - Help calls (v1.74.0): @docs/features/desktop/help-calls.md
 - Parties (v1.75.0): @docs/features/desktop/parties.md
+- Org notices for the game (v1.77.0): @docs/features/desktop/org-notices.md
 
 ### Admin
 - Uploaded images (v1.40.0): @docs/features/admin/uploaded-images.md

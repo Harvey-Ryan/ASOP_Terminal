@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ASOP desktop API (/api/desktop)",
-    "version": "1.76.0",
+    "version": "1.77.0",
     "description": "Every route under /api/desktop, the API desktop apps (ASOP Overlay) use. ASOP Terminal owns this file;\nthe app keeps a pinned copy (smart-citizen-ASOP docs/api/) and its CI fails when that copy and this one differ.\nThe overlay tab routes are described in desktop-tabs.json and referenced from here.\n\nRules: a route under /api/desktop is added here in the same pull request (apps/api desktopContract.test.ts\nfails otherwise, and checks real answers against these schemas). Answers may gain fields; a field is never\nremoved or retyped while an app version that reads it is supported. Token routes answer 401 when the token\nis missing, revoked or idle for 90 days, and 403 code missing_scope when it lacks the scope listed."
   },
   "servers": [
@@ -2034,6 +2034,47 @@
         ]
       }
     },
+    "/desktop/org-notices": {
+      "get": {
+        "operationId": "orgNotices",
+        "summary": "Org notices for the game's main menu and the org hangout (servers the reader can see)",
+        "security": [
+          {
+            "desktopToken": ["events:read"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrgNotices"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/desktop/presence": {
       "get": {
         "operationId": "presence",
@@ -3518,6 +3559,52 @@
           "heard": {
             "type": "integer",
             "description": "Members it reaches who are online now"
+          }
+        }
+      },
+      "OrgNotice": {
+        "type": "object",
+        "required": ["guildId", "tag", "name", "notice", "noticeUntil", "hangout"],
+        "properties": {
+          "guildId": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string",
+            "description": "The server's ally tag, else its name"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notice": {
+            "type": ["string", "null"],
+            "maxLength": 90
+          },
+          "noticeUntil": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "hangout": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "OrgNotices": {
+        "type": "object",
+        "required": ["serverNow", "servers", "serversUnavailable"],
+        "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgNotice"
+            }
+          },
+          "serversUnavailable": {
+            "type": "boolean"
           }
         }
       }
