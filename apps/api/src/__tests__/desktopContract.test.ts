@@ -193,18 +193,24 @@ describe('desktop API contract', () => {
   it('every answer matches the contract, for a member signed in from the app', async () => {
     vi.stubEnv('DESKTOP_TABS', 'on');
     vi.stubEnv('DESKTOP_WEB_LINK', 'on');
+    vi.stubEnv('DESKTOP_HELP', 'on');
     const H = await createGuild({ name: 'Host' });
     await createGuildSettings(H.id, { viewerRoles: '["view"]', allianceTag: 'HST' });
     const me = await person('Member');
     const filler = await person('Filler');
     fakeDiscord(H.guildId, { [me.id]: ['view'], [filler.id]: ['view'] });
-    const call = async (method: 'get' | 'put' | 'post' | 'delete', url: string, token?: string, body?: object) => {
+    const call = async (
+      method: 'get' | 'put' | 'post' | 'delete' | 'patch',
+      url: string,
+      token?: string,
+      body?: object,
+    ) => {
       let r = request(app)[method](`/api${url}`);
       if (token) r = r.set(auth(token));
       return body ? r.send(body) : r;
     };
     const check = async (
-      method: 'get' | 'put' | 'post' | 'delete',
+      method: 'get' | 'put' | 'post' | 'delete' | 'patch',
       path: string,
       url: string,
       status: number,
@@ -290,6 +296,26 @@ describe('desktop API contract', () => {
     await check('put', '/desktop/presence', '/desktop/presence', 200, token, { inGame: true, sharing: true });
     await check('get', '/desktop/presence', '/desktop/presence', 200, token);
     await check('get', '/desktop/roles', '/desktop/roles', 200, token);
+
+    // Help calls (v1.74.0): Filler's call, which Member answers; then Member's own.
+    const fillerCall = await prisma.helpCall.create({
+      data: { discordId: filler.id, username: filler.name, kind: 'medic', system: 'Stanton', place: 'Daymar' },
+    });
+    await check('post', '/desktop/help/{id}/onit', `/desktop/help/${fillerCall.id}/onit`, 200, token);
+    await check('post', '/desktop/help', '/desktop/help', 200, token, {
+      kind: 'fuel',
+      system: 'Pyro',
+      place: 'Ruin Station',
+      handle: 'Member_RSI',
+      vitals: { health: 80, oxygen: 55, fuel: 3 },
+    });
+    await check('patch', '/desktop/help', '/desktop/help', 200, token, {
+      vitals: { health: 70 },
+      shard: 'pub_use1b_1',
+    });
+    await check('get', '/desktop/help', '/desktop/help', 200, token);
+    await check('delete', '/desktop/help', '/desktop/help', 200, token);
+    await check('post', '/desktop/help/{id}/onit', '/desktop/help/nope/onit', 404, token);
 
     // Overlay tabs (reads).
     await check('get', '/desktop/loot', '/desktop/loot', 200, token);

@@ -137,6 +137,8 @@ describe('device sign-in', () => {
         'loot:write',
         'web:link',
         'roles:read',
+        'help:read',
+        'help:write',
       ],
     });
     const token = tok.body.data.token as string;

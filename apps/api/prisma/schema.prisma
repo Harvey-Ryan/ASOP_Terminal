@@ -1858,6 +1858,50 @@ model DesktopPresence {
   @@index([lastSeen])
 }
 
+/// Help calls (v1.74.0): a player asks org mates for help from the desktop app
+/// (docs/features/desktop/help-calls.md). One open call per person. The in-game
+/// name, game server and live readings (health, oxygen, fuel) are kept only
+/// while the call is open and wiped when it closes (cancelled, or 30 minutes
+/// after it opened). Closed calls are deleted after 7 days. In Your data.
+model HelpCall {
+  id        String     @id @default(cuid())
+  discordId String
+  /// Their Discord name when they opened it (lists show their name in the reader's server)
+  username  String
+  /// medic | backup | fuel | mining; "" = a plain call
+  kind      String     @default("")
+  system    String     @default("")
+  place     String     @default("")
+  ship      String     @default("")
+  /// When the caller was last seen at that place, if the app said
+  seenAt    DateTime?
+  handle    String?
+  shard     String?
+  /// { health?, oxygen?, fuel? } whole per cent
+  vitals    Json?
+  vitalsAt  DateTime?
+  openedAt  DateTime   @default(now())
+  closedAt  DateTime?
+  /// cancelled | timeout
+  closedWhy String?
+  onIt      HelpOnIt[]
+
+  @@index([discordId, closedAt])
+  @@index([closedAt, openedAt])
+}
+
+/// Help calls (v1.74.0): who said they're on their way to a call.
+model HelpOnIt {
+  helpCallId String
+  discordId  String
+  username   String
+  at         DateTime @default(now())
+  call       HelpCall @relation(fields: [helpCallId], references: [id], onDelete: Cascade)
+
+  @@id([helpCallId, discordId])
+  @@index([discordId])
+}
+
 /// Overlay tabs (writes): one row per write a desktop app tried as a person
 /// (take/leave a job, pick on their draft turn, event sign-ups), refusals
 /// included, listed to them on the Desktop apps page. A desktop write's

@@ -80,6 +80,8 @@ export async function exportMyData(userId: string) {
     overlayAcks,
     presence,
     desktopActions,
+    helpCalls,
+    helpOnIt,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
@@ -294,6 +296,31 @@ export async function exportMyData(userId: string) {
         ref: true,
       },
     }),
+    // Help calls (v1.74.0): their calls (who answered is counted, not named) and calls they answered.
+    prisma.helpCall.findMany({
+      where: { discordId: d },
+      orderBy: { openedAt: 'asc' },
+      select: {
+        kind: true,
+        system: true,
+        place: true,
+        ship: true,
+        seenAt: true,
+        handle: true,
+        shard: true,
+        vitals: true,
+        vitalsAt: true,
+        openedAt: true,
+        closedAt: true,
+        closedWhy: true,
+        _count: { select: { onIt: true } },
+      },
+    }),
+    prisma.helpOnIt.findMany({
+      where: { discordId: d },
+      orderBy: { at: 'asc' },
+      select: { helpCallId: true, at: true },
+    }),
   ]);
 
   // Trades on their listings, with the whole conversation (it's theirs too).
@@ -409,6 +436,8 @@ export async function exportMyData(userId: string) {
       overlayAlertsDismissed: overlayAcks,
       inGamePresence: presence,
       actionsFromYourApps: desktopActions,
+      helpCalls: helpCalls.map(({ _count, ...c }) => ({ ...c, peopleOnTheirWay: _count.onIt })),
+      helpCallsYouAnswered: helpOnIt,
     },
   };
 }
@@ -539,6 +568,9 @@ export async function deleteMyData(userId: string): Promise<DeleteResult> {
       await tx.overlayAlertAck.deleteMany({ where: { discordId: d } });
       await tx.desktopPresence.deleteMany({ where: { discordId: d } });
       await tx.desktopActionLog.deleteMany({ where: { discordId: d } });
+      // Help calls (v1.74.0): their calls (with who answered them) and their "on my way"s.
+      await tx.helpCall.deleteMany({ where: { discordId: d } });
+      await tx.helpOnIt.deleteMany({ where: { discordId: d } });
       // AI assistant (v1.56.0): their counts, flagged questions and notice go.
       await tx.aiUsage.deleteMany({ where: { discordId: d } });
       await tx.aiFlag.deleteMany({ where: { discordId: d } });

@@ -27,6 +27,8 @@ beforeEach(async () => {
     prisma.overlayAlertAck.deleteMany(),
     prisma.desktopPresence.deleteMany(),
     prisma.desktopActionLog.deleteMany(),
+    prisma.helpOnIt.deleteMany(),
+    prisma.helpCall.deleteMany(),
     prisma.serviceHeartbeat.deleteMany(),
     prisma.dkpTransaction.deleteMany(),
     prisma.dkpBalance.deleteMany(),

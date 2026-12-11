@@ -26,6 +26,9 @@ export const DESKTOP_SCOPES = [
   'web:link',
   // v1.73.0: the person's Discord roles per ASOP server, so the app maps features to org roles.
   'roles:read',
+  // v1.74.0: help calls (see and answer org mates' calls; open, update and cancel your own). Also needs DESKTOP_HELP=on.
+  'help:read',
+  'help:write',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 
@@ -674,12 +677,14 @@ export function memberRoleList(
 // ---- Live notice kinds (v1.72.0) -------------------------------------------------------------
 
 /** What a desktop stream notice can be about: the app refetches only the parts that care. */
-export const STREAM_NOTICE_KINDS = ['loot', 'events'] as const;
+export const STREAM_NOTICE_KINDS = ['loot', 'events', 'help'] as const;
 export type StreamNoticeKind = (typeof STREAM_NOTICE_KINDS)[number];
 
 const NOTICE_KIND_OF_TOPIC: Record<string, StreamNoticeKind> = {
   'loot-guild': 'loot',
   'events-guild': 'events',
+  // v1.74.0: help calls (one topic for every call: who sees which is checked when the app refetches).
+  help: 'help',
 };
 
 /**
