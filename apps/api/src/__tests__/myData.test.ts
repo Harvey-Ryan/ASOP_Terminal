@@ -74,6 +74,13 @@ async function world() {
   await prisma.desktopPresence.create({
     data: { discordId: d, sharing: true, inGame: true, since: new Date(), lastSeen: new Date(), deviceId: 'dev' },
   });
+  // v1.74.0: a help call of theirs (someone else on the way), and one they answered.
+  const theirCall = await prisma.helpCall.create({
+    data: { discordId: d, username: 'Rook', kind: 'medic', system: 'Stanton', place: 'Daymar', handle: 'Rook_RSI' },
+  });
+  await prisma.helpOnIt.create({ data: { helpCallId: theirCall.id, discordId: '999000111', username: 'Helper' } });
+  const otherCall = await prisma.helpCall.create({ data: { discordId: '999000222', username: 'Caller' } });
+  await prisma.helpOnIt.create({ data: { helpCallId: otherCall.id, discordId: d, username: 'Rook' } });
   // Overlay tabs (writes): a job taken from the overlay.
   await prisma.desktopActionLog.create({
     data: {
@@ -238,6 +245,11 @@ describe('your data', () => {
     expect(data.corrections.confirmed).toHaveLength(1);
     expect(data.corrections.dataReviewerSince).not.toBeNull();
     expect(data.desktopApps.inGamePresence).toMatchObject({ sharing: true, inGame: true });
+    expect(data.desktopApps.helpCalls).toEqual([
+      expect.objectContaining({ kind: 'medic', place: 'Daymar', handle: 'Rook_RSI', peopleOnTheirWay: 1 }),
+    ]);
+    expect(JSON.stringify(data.desktopApps.helpCalls)).not.toContain('Helper');
+    expect(data.desktopApps.helpCallsYouAnswered).toHaveLength(1);
     expect(data.desktopApps.devices).toEqual([
       expect.objectContaining({ label: "Rook's PC", webLinks: [expect.objectContaining({ path: '/dashboard/jobs' })] }),
     ]);
@@ -278,6 +290,9 @@ describe('your data', () => {
     expect(await prisma.wikeloProgress.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.desktopPresence.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.desktopActionLog.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.helpCall.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.helpOnIt.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.helpOnIt.count({ where: { discordId: '999000111' } })).toBe(0); // went with their call
     expect(await prisma.desktopToken.count({ where: { userId: w.user.id } })).toBe(0);
     expect(await prisma.desktopWebLink.count({ where: { codeHash: 'hash-of-a-web-link' } })).toBe(0);
     expect(await prisma.aiUsage.count({ where: { discordId: d } })).toBe(0);

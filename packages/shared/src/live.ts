@@ -14,6 +14,8 @@
 export const LIVE_CHANNEL = 'asop_live';
 /** Most topics one browser stream may watch. */
 export const LIVE_MAX_TOPICS = 24;
+/** Every help call change (v1.74.0). */
+export const HELP_TOPIC = 'help:all';
 
 type Row = Record<string, unknown>;
 
@@ -75,6 +77,11 @@ export const LIVE_MODELS: Record<string, LiveModelSpec> = {
     keys: ['eventId'],
     topics: async (r, look) => [t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string)))],
   },
+  // Help calls (v1.74.0): one topic for all calls; only the desktop stream listens (isLiveTopic
+  // refuses it from browsers), and who may see which call is checked when the app refetches.
+  // Live readings (vitals, game server) are written without a notice (lib/desktopHelp.ts).
+  HelpCall: { keys: ['id'], topics: async () => [HELP_TOPIC] },
+  HelpOnIt: { keys: ['helpCallId'], topics: async () => [HELP_TOPIC] },
 };
 
 /** Topics a browser may ask for. Server-wide ones are checked against the person's servers. */

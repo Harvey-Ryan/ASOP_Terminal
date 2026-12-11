@@ -5,7 +5,7 @@
 // the app's regular fetch (every 60 s), not the stream.
 
 import { Router, type Request, type Response } from 'express';
-import { isOverlayAlertId, streamNotice, type ApiResponse, type OverlayAlertDto } from '@dem/shared';
+import { HELP_TOPIC, isOverlayAlertId, streamNotice, type ApiResponse, type OverlayAlertDto } from '@dem/shared';
 import { requireDesktopToken } from '../../lib/desktopAuth.js';
 import { ackOverlayAlert, overlayAlertsFor } from '../../lib/overlayAlerts.js';
 import { ensureListening, subscribe } from '../../lib/live.js';
@@ -68,7 +68,12 @@ desktopAlertsRouter.get('/alerts/stream', requireDesktopToken('alerts:read'), as
   // refetches those parts through the normal, checked routes.
   const unsubscribe = subscribe(
     // events-guild (v1.68.0): the Events tab refetches too.
-    guildIds.flatMap((g) => [`loot-guild:${g}`, `events-guild:${g}`]),
+    // help (v1.74.0): every help call change, for tokens that may read help calls; who may see
+    // which call is checked when the app refetches.
+    [
+      ...guildIds.flatMap((g) => [`loot-guild:${g}`, `events-guild:${g}`]),
+      ...(req.desktop!.scopes.includes('help:read') ? [HELP_TOPIC] : []),
+    ],
     (topics) => {
       if (!closed) res.write(`data: ${streamNotice(topics)}\n\n`);
     },
