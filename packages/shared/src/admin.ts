@@ -389,5 +389,6 @@ export const ADMIN_LOG_KINDS: Record<string, string> = {
   'corrections.recheck': 'Correction needs a re-check (new game build)',
   'corrections.retired': 'Correction retired (fixed in the game files)',
   'gametools.weapons': 'Ship weapons disagree with the game files (or agree again)',
+  'models.list': "Toad Uplink's model list replaced (by an uploader)",
   'setup.forum': 'Event forum made or picked by the bot (none was chosen)',
 };

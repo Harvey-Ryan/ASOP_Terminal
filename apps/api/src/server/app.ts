@@ -129,6 +129,9 @@ export function createServer(): express.Express {
 
   // ── Body parsing ───────────────────────────────────────────────────────────
 
+  // Toad Uplink's whole model list (v1.79.0) is bigger than any other body; the
+  // general parser below skips a body that is already parsed.
+  app.use('/api/desktop/models/list', express.json({ limit: '1mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   // A refusal caused only by Discord being unreachable answers 503 "try again" (v1.11.1).

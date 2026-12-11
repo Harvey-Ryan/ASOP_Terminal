@@ -414,6 +414,15 @@ describe('desktop API contract', () => {
     await check('get', '/desktop/models', '/desktop/models', 200, token);
     await check('get', '/desktop/models/{kind}/{name}', '/desktop/models/ship/drak_cutlass_black', 200, token);
     await check('get', '/desktop/models/{kind}/{name}', '/desktop/models/ship/..%2Fx', 404, token);
+    // Uploads (v1.79.0): refused for a member, then as a named uploader.
+    const files = [{ kind: 'ship', name: 'drak_cutlass_black', size: 1234 }];
+    const list = { v: 1, ships: { drak_cutlass_black: '1234-0123456789abcdef' } };
+    await check('post', '/desktop/models/uploads', '/desktop/models/uploads', 403, token, { files });
+    vi.stubEnv('MODELS_UPLOADERS', me.id);
+    await check('post', '/desktop/models/uploads', '/desktop/models/uploads', 200, token, { files });
+    await check('post', '/desktop/models/uploads', '/desktop/models/uploads', 400, token, { files: [] });
+    await check('put', '/desktop/models/list', '/desktop/models/list', 200, token, { list });
+    await check('put', '/desktop/models/list', '/desktop/models/list', 400, token, { list: { v: 1 } });
 
     // Error reports (only sent when the player turned them on).
     await check('post', '/desktop/errors', '/desktop/errors', 202, token, { message: 'boom', kind: 'error' });

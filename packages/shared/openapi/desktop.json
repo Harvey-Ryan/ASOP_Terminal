@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ASOP desktop API (/api/desktop)",
-    "version": "1.78.0",
+    "version": "1.79.0",
     "description": "Every route under /api/desktop, the API desktop apps (ASOP Overlay) use. ASOP Terminal owns this file;\nthe app keeps a pinned copy (smart-citizen-ASOP docs/api/) and its CI fails when that copy and this one differ.\nThe overlay tab routes are described in desktop-tabs.json and referenced from here.\n\nRules: a route under /api/desktop is added here in the same pull request (apps/api desktopContract.test.ts\nfails otherwise, and checks real answers against these schemas). Answers may gain fields; a field is never\nremoved or retyped while an app version that reads it is supported. Token routes answer 401 when the token\nis missing, revoked or idle for 90 days, and 403 code missing_scope when it lacks the scope listed."
   },
   "servers": [
@@ -2463,6 +2463,162 @@
           }
         }
       }
+    },
+    "/desktop/models/uploads": {
+      "post": {
+        "operationId": "modelUploads",
+        "summary": "Upload links for model files (DESKTOP_MODELS=on; MODELS_UPLOADERS and platform admins only, else 403 not_uploader). Each link takes a PUT of exactly the size asked for.",
+        "security": [
+          {
+            "desktopToken": ["models:write"]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["files"],
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "required": ["kind", "name", "size"],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": ["ship", "parts", "pilot", "item", "rig", "gear"]
+                        },
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_]{1,100}$"
+                        },
+                        "size": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 16777216
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ModelUploads"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/desktop/models/list": {
+      "put": {
+        "operationId": "writeModelList",
+        "summary": "Replace the bucket's model list (DESKTOP_MODELS=on; MODELS_UPLOADERS and platform admins only). Bodies up to 1 MB.",
+        "security": [
+          {
+            "desktopToken": ["models:write"]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["list"],
+                "properties": {
+                  "list": {
+                    "$ref": "#/components/schemas/ModelList"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ModelListWritten"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2529,7 +2685,8 @@
           "help:write",
           "party:read",
           "party:write",
-          "models:read"
+          "models:read",
+          "models:write"
         ]
       },
       "DeviceLinkStart": {
@@ -3806,6 +3963,81 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ModelUploads": {
+        "type": "object",
+        "required": ["serverNow", "expiresAt", "uploads"],
+        "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "name", "url"],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["ship", "parts", "pilot", "item", "rig", "gear"]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri",
+                  "description": "PUT only, with Content-Length equal to the size asked for"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ModelListWritten": {
+        "type": "object",
+        "required": ["serverNow", "counts"],
+        "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counts": {
+            "type": "object",
+            "required": ["ships", "parts", "pilot", "items", "rig", "gear"],
+            "properties": {
+              "ships": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "parts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pilot": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rig": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "gear": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
           }
         }
       }

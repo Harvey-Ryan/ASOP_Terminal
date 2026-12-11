@@ -19,6 +19,7 @@ const LIST = {
 };
 let bucketCalls = 0;
 let bucketDown = false;
+let written: { url: string; body: string; length: string | null }[] = [];
 
 function bucketEnv() {
   vi.stubEnv('DESKTOP_MODELS', 'on');
@@ -32,10 +33,17 @@ beforeEach(() => {
   bucketEnv();
   bucketCalls = 0;
   bucketDown = false;
+  written = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
       const u = String(url);
+      if (init?.method === 'PUT') {
+        if (bucketDown) return new Response('no', { status: 500 });
+        const h = new Headers(init.headers);
+        written.push({ url: u, body: String(init.body), length: h.get('content-length') });
+        return new Response('', { status: 200 });
+      }
       if (u.startsWith('https://models.storage.example/models/list.json?')) {
         bucketCalls++;
         if (bucketDown) return new Response('no', { status: 500 });
@@ -134,5 +142,101 @@ describe('desktop models', () => {
     });
     const r = await request(app).get('/api/desktop/models').set(auth(t));
     expect([r.status, r.body.code]).toEqual([403, 'missing_scope']);
+  });
+
+  describe('uploads (v1.79.0)', () => {
+    const files = [
+      { kind: 'ship', name: 'drak_cutlass_black', size: 1234 },
+      { kind: 'pilot', name: 'pilot', size: 99 },
+    ];
+    const NEW_LIST = { v: 1, ships: { drak_cutlass_black: '1234-0123456789abcdef' }, pilot: '99-0123456789abcdef' };
+
+    it('refuses everyone but the uploaders', async () => {
+      const { t } = await token();
+      let r = await request(app).post('/api/desktop/models/uploads').set(auth(t)).send({ files });
+      expect([r.status, r.body.code]).toEqual([403, 'not_uploader']);
+      r = await request(app).put('/api/desktop/models/list').set(auth(t)).send({ list: NEW_LIST });
+      expect([r.status, r.body.code]).toEqual([403, 'not_uploader']);
+      expect(written).toEqual([]);
+    });
+
+    it('gives an uploader PUT links that take exactly the size asked for', async () => {
+      const { user, t } = await token();
+      vi.stubEnv('MODELS_UPLOADERS', `123456789, ${user.discordId}`);
+      const r = await request(app).post('/api/desktop/models/uploads').set(auth(t)).send({ files }).expect(200);
+      expect(r.body.data.uploads.map((u: { name: string }) => u.name)).toEqual(['drak_cutlass_black', 'pilot']);
+      const url = new URL(r.body.data.uploads[0].url);
+      expect(url.pathname).toBe('/models/ships/drak_cutlass_black.thm');
+      expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;host');
+      expect(url.searchParams.get('X-Amz-Expires')).toBe('900');
+      expect(new URL(r.body.data.uploads[1].url).pathname).toBe('/models/pilot/pilot.glb');
+      for (const bad of [
+        {},
+        { files: [] },
+        { files: [{ kind: 'ship', name: '../x', size: 1 }] },
+        { files: [{ kind: 'ship', name: 'x', size: 0 }] },
+        { files: [{ kind: 'ship', name: 'x', size: 16 * 1024 * 1024 + 1 }] },
+        { files: Array.from({ length: 201 }, () => files[0]) },
+      ]) {
+        const b = await request(app).post('/api/desktop/models/uploads').set(auth(t)).send(bad);
+        expect([b.status, b.body.code], JSON.stringify(bad).slice(0, 60)).toEqual([400, 'bad_request']);
+      }
+    });
+
+    it('replaces the list (cleaned), serves it at once and logs who did it', async () => {
+      const { user, t } = await token();
+      vi.stubEnv('MODELS_UPLOADERS', user.discordId);
+      const r = await request(app)
+        .put('/api/desktop/models/list')
+        .set(auth(t))
+        .send({ list: { ...NEW_LIST, ships: { ...NEW_LIST.ships, 'BAD NAME': '1-0123456789abcdef' } } })
+        .expect(200);
+      expect(r.body.data.counts).toMatchObject({ ships: 1, pilot: 1, items: 0 });
+      expect(written).toHaveLength(1);
+      expect(new URL(written[0]!.url).pathname).toBe('/models/list.json');
+      expect(JSON.parse(written[0]!.body).ships).toEqual(NEW_LIST.ships);
+      expect(written[0]!.length).toBe(String(Buffer.byteLength(written[0]!.body)));
+      const got = await request(app).get('/api/desktop/models').set(auth(t)).expect(200);
+      expect(got.body.data.models.ships).toEqual(NEW_LIST.ships);
+      expect(bucketCalls).toBe(0);
+      const log = await prisma.adminLog.findFirst({ where: { kind: 'models.list', actorId: user.discordId } });
+      expect(log?.summary).toMatch(/1 ships/);
+    });
+
+    it('refuses an empty or broken list, and says so when the bucket fails', async () => {
+      const { user, t } = await token();
+      vi.stubEnv('MODELS_UPLOADERS', user.discordId);
+      for (const list of [null, { v: 2 }, { v: 1 }]) {
+        const b = await request(app).put('/api/desktop/models/list').set(auth(t)).send({ list });
+        expect([b.status, b.body.code]).toEqual([400, 'bad_request']);
+      }
+      bucketDown = true;
+      const r = await request(app).put('/api/desktop/models/list').set(auth(t)).send({ list: NEW_LIST });
+      expect([r.status, r.body.code]).toEqual([503, 'unavailable']);
+    });
+
+    it('takes a list bigger than other bodies', async () => {
+      const { user, t } = await token();
+      vi.stubEnv('MODELS_UPLOADERS', user.discordId);
+      const ships: Record<string, string> = {};
+      for (let i = 0; i < 4000; i++) ships[`ship_number_${i}_long_name`] = '123456-0123456789abcdef';
+      const r = await request(app)
+        .put('/api/desktop/models/list')
+        .set(auth(t))
+        .send({ list: { v: 1, ships } });
+      expect(r.status).toBe(200);
+      expect(r.body.data.counts.ships).toBe(4000);
+    });
+
+    it('needs models:write', async () => {
+      const { user, t } = await token();
+      vi.stubEnv('MODELS_UPLOADERS', user.discordId);
+      await prisma.desktopToken.updateMany({
+        where: { userId: user.id },
+        data: { scopes: JSON.stringify(DESKTOP_SCOPES.filter((s) => s !== 'models:write')) },
+      });
+      const r = await request(app).post('/api/desktop/models/uploads').set(auth(t)).send({ files });
+      expect([r.status, r.body.code]).toEqual([403, 'missing_scope']);
+    });
   });
 });

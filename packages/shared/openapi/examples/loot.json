@@ -34,7 +34,9 @@
         "round": 1,
         "totalRounds": 3,
         "itemsLeftCount": 31,
-        "itemsLeft": [{ "itemId": "clx7item0101", "name": "Arrowhead Sniper Rifle", "quantity": 1, "qualityLevel": null }],
+        "itemsLeft": [
+          { "itemId": "clx7item0101", "name": "Arrowhead Sniper Rifle", "quantity": 1, "qualityLevel": null }
+        ],
         "pickPath": "guilds/1100000000000000919/loot/sessions/clx7draft0002/pick"
       },
       {

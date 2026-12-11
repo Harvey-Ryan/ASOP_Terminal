@@ -43,7 +43,7 @@
 
 - `POST /api/desktop/guilds/:guildId/jobs/:jobId/take` and `/leave` (scope
   `jobs:write`), `POST /api/desktop/guilds/:guildId/loot/sessions/:sessionId/pick
-  { itemId }` (scope `loot:write`; event or standalone session, the path's
+{ itemId }` (scope `loot:write`; event or standalone session, the path's
   server is the session's own, as the Loot tab's `pickPath`). Routes in
   `routes/desktopWrites.ts`; nothing else is writable (no mark delivered,
   trades or closing a job).
