@@ -73,3 +73,22 @@ test('party notices go to each member and the one the change is about, as kind "
   assert.deepEqual(await LIVE_MODELS.PartyAsk.topics({ toId: '9' }, look), ['party-me:9']);
   assert.equal(streamNotice(['party-me:1']), '{"refetch":true,"kinds":["party"]}');
 });
+
+test('calls: what each kind may say, and whom a call reaches', async () => {
+  const { partyEventWhat, partyEventReaches } = await import('../dist/index.js');
+  assert.equal(partyEventWhat('call', 'form-up'), 'form-up');
+  assert.equal(partyEventWhat('call', 'o7'), null);
+  assert.equal(partyEventWhat('emote', 'o7'), 'o7');
+  assert.equal(partyEventWhat('callout', 'move-out'), 'move-out');
+  assert.equal(partyEventWhat('shout', 'hold'), null);
+  const all = { fromId: 'a', toId: null, toSquad: null };
+  const toB = { fromId: 'a', toId: 'b', toSquad: null };
+  const squadA = { fromId: 'a', toId: null, toSquad: 'A' };
+  assert.equal(partyEventReaches(all, { discordId: 'c', squad: '' }), true);
+  assert.equal(partyEventReaches(toB, { discordId: 'b', squad: '' }), true);
+  assert.equal(partyEventReaches(toB, { discordId: 'c', squad: '' }), false);
+  assert.equal(partyEventReaches(toB, { discordId: 'a', squad: '' }), true);
+  assert.equal(partyEventReaches(squadA, { discordId: 'c', squad: 'A' }), true);
+  assert.equal(partyEventReaches(squadA, { discordId: 'c', squad: 'B' }), false);
+  assert.equal(partyEventReaches({ ...squadA, toSquad: 'all' }, { discordId: 'c', squad: 'B' }), true);
+});

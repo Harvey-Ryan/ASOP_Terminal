@@ -29,6 +29,7 @@ beforeEach(async () => {
     prisma.desktopActionLog.deleteMany(),
     prisma.helpOnIt.deleteMany(),
     prisma.helpCall.deleteMany(),
+    prisma.partyEvent.deleteMany(),
     prisma.partyAsk.deleteMany(),
     prisma.partyMember.deleteMany(),
     prisma.party.deleteMany(),

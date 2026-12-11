@@ -85,6 +85,7 @@ export async function exportMyData(userId: string) {
     partyMember,
     partiesLed,
     partyAsks,
+    partyEvents,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
@@ -344,6 +345,12 @@ export async function exportMyData(userId: string) {
       orderBy: { at: 'asc' },
       select: { kind: true, fromId: true, toId: true, at: true, expiresAt: true },
     }),
+    // Crew calls, emotes and callouts they sent (kept 2 minutes).
+    prisma.partyEvent.findMany({
+      where: { fromId: d },
+      orderBy: { id: 'asc' },
+      select: { kind: true, what: true, toSquad: true, at: true },
+    }),
   ]);
 
   // Trades on their listings, with the whole conversation (it's theirs too).
@@ -464,6 +471,7 @@ export async function exportMyData(userId: string) {
       party: partyMember,
       partiesYouLead: partiesLed,
       // Other people's ids are left out: only whether it was from or to you.
+      partyCallsYouSent: partyEvents,
       partyAsks: partyAsks.map((a) => ({ kind: a.kind, fromYou: a.fromId === d, at: a.at, expiresAt: a.expiresAt })),
     },
   };
@@ -606,6 +614,7 @@ export async function deleteMyData(userId: string): Promise<DeleteResult> {
         else await tx.party.delete({ where: { id: p.id } });
       }
       await tx.partyAsk.deleteMany({ where: { OR: [{ fromId: d }, { toId: d }] } });
+      await tx.partyEvent.deleteMany({ where: { OR: [{ fromId: d }, { toId: d }] } });
       // AI assistant (v1.56.0): their counts, flagged questions and notice go.
       await tx.aiUsage.deleteMany({ where: { discordId: d } });
       await tx.aiFlag.deleteMany({ where: { discordId: d } });

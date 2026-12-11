@@ -1915,6 +1915,7 @@ model Party {
   createdAt DateTime      @default(now())
   members   PartyMember[]
   asks      PartyAsk[]
+  events    PartyEvent[]
 }
 
 /// Parties (v1.75.0): one row per person (one party at a time). lastSeen,
@@ -1957,6 +1958,28 @@ model PartyAsk {
   @@index([toId])
   @@index([fromId])
   @@index([expiresAt])
+}
+
+/// Parties (v1.75.0): a crew call, emote or callout sent to the party. Read
+/// by members' heartbeats for 2 minutes (PARTY_EVENT_KEEP_MS), then deleted
+/// now and then; goes with its party.
+model PartyEvent {
+  id       Int      @id @default(autoincrement())
+  partyId  String
+  /// call | emote | callout
+  kind     String
+  what     String
+  fromId   String
+  fromName String
+  /// An emote said to one member
+  toId     String?
+  /// A callout's squad, or "all"
+  toSquad  String?
+  at       DateTime @default(now())
+  party    Party    @relation(fields: [partyId], references: [id], onDelete: Cascade)
+
+  @@index([partyId, id])
+  @@index([at])
 }
 
 /// Overlay tabs (writes): one row per write a desktop app tried as a person

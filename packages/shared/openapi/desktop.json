@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ASOP desktop API (/api/desktop)",
-    "version": "1.75.0",
+    "version": "1.76.0",
     "description": "Every route under /api/desktop, the API desktop apps (ASOP Overlay) use. ASOP Terminal owns this file;\nthe app keeps a pinned copy (smart-citizen-ASOP docs/api/) and its CI fails when that copy and this one differ.\nThe overlay tab routes are described in desktop-tabs.json and referenced from here.\n\nRules: a route under /api/desktop is added here in the same pull request (apps/api desktopContract.test.ts\nfails otherwise, and checks real answers against these schemas). Answers may gain fields; a field is never\nremoved or retyped while an app version that reads it is supported. Token routes answer 401 when the token\nis missing, revoked or idle for 90 days, and 403 code missing_scope when it lacks the scope listed."
   },
   "servers": [
@@ -1212,7 +1212,18 @@
           "500": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
       },
       "post": {
         "operationId": "newParty",
@@ -1493,10 +1504,161 @@
                         "type": "number"
                       }
                     }
+                  },
+                  "since": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The newest event id you have (eventsTop)"
                   }
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/desktop/party/callouts": {
+      "post": {
+        "operationId": "partyCallout",
+        "summary": "A callout: the leader to everyone or a squad, a squad lead to their own squad",
+        "description": "what: form-on-me, move-out, hold, weapons-free, regroup, head-home. Shares the calls' limits. Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["what", "to"],
+                "properties": {
+                  "what": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string",
+                    "enum": ["all", "A", "B", "C", "D", "E", "F"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyCall"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/desktop/party/calls": {
+      "post": {
+        "operationId": "partyCall",
+        "summary": "A crew call to your party, or an emote to the party or one member",
+        "description": "call: form-up, on-me, hold, quantum, weapons-free, pirates, toad-down, regroup, head-home, gg. emote: o7, gg, thanks, hand. One per 2 s, 30 per 10 min (429). Off (404 code not_enabled) unless the server sets DESKTOP_PARTIES=on.",
+        "security": [
+          {
+            "desktopToken": ["party:write"]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["kind", "what"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["call", "emote"]
+                  },
+                  "what": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": ["string", "null"],
+                    "description": "An emote to one member (their discordId)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PartyCall"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -3239,7 +3401,7 @@
       "PartyState": {
         "type": "object",
         "description": "DesktopPartyDto",
-        "required": ["serverNow", "party", "asks", "beatMs"],
+        "required": ["serverNow", "party", "asks", "beatMs", "events", "eventsTop"],
         "properties": {
           "serverNow": {
             "type": "string",
@@ -3264,6 +3426,17 @@
           "beatMs": {
             "type": "integer",
             "description": "Heartbeat interval while in a party"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyEvent"
+            },
+            "description": "Calls, emotes and callouts that reach you, newer than the since you sent (none without since), last 2 minutes"
+          },
+          "eventsTop": {
+            "type": "integer",
+            "description": "Newest event id in your party (0 = none): send it as since next time"
           }
         }
       },
@@ -3294,6 +3467,57 @@
           },
           "state": {
             "$ref": "#/components/schemas/PartyState"
+          }
+        }
+      },
+      "PartyEvent": {
+        "type": "object",
+        "required": ["id", "kind", "what", "fromId", "fromName", "you", "toId", "toYou", "toSquad", "at"],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["call", "emote", "callout"]
+          },
+          "what": {
+            "type": "string"
+          },
+          "fromId": {
+            "type": "string"
+          },
+          "fromName": {
+            "type": "string"
+          },
+          "you": {
+            "type": "boolean"
+          },
+          "toId": {
+            "type": ["string", "null"]
+          },
+          "toYou": {
+            "type": "boolean"
+          },
+          "toSquad": {
+            "type": ["string", "null"]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PartyCall": {
+        "type": "object",
+        "required": ["id", "heard"],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "heard": {
+            "type": "integer",
+            "description": "Members it reaches who are online now"
           }
         }
       }

@@ -22,6 +22,7 @@ import { resetDiscordRest } from '../lib/discordRest.js';
 import { resetUserGuilds } from '../lib/userGuilds.js';
 import { resetDesktopAccessCache } from '../lib/desktopHome.js';
 import { forgetDesktopAppFeedForTests } from '../lib/desktopAppFeed.js';
+import { resetPartyLimits } from '../lib/desktopParty.js';
 import { createUser, createGuild, createGuildSettings, createEvent } from './factories.js';
 
 const app = createServer();
@@ -333,6 +334,17 @@ describe('desktop API contract', () => {
     });
     await check('get', '/desktop/party', '/desktop/party', 200, token);
     await check('post', '/desktop/party/invites', '/desktop/party/invites', 200, token, { discordId: filler.id });
+    await check('post', '/desktop/party/calls', '/desktop/party/calls', 200, token, {
+      kind: 'emote',
+      what: 'o7',
+      to: filler.id,
+    });
+    resetPartyLimits(); // one call per 2 s
+    await check('post', '/desktop/party/callouts', '/desktop/party/callouts', 200, token, { what: 'hold', to: 'A' });
+    const heard = (await check('get', '/desktop/party', '/desktop/party?since=0', 200, token)).data as {
+      events: unknown[];
+    };
+    expect(heard.events).toHaveLength(2);
     // Taking someone out gives the party a new code.
     const out = (await check('delete', '/desktop/party/members/{discordId}', fillerPath, 200, token))
       .data as PartyWrite;
