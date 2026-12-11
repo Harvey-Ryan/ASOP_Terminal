@@ -14,7 +14,7 @@ export const PARTY_MAX = 12;
 export const PARTY_SQUADS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 export type PartySquad = (typeof PARTY_SQUADS)[number] | '';
 /** How often the app sends its party heartbeat (PUT /desktop/party/beat) while in a party. */
-export const PARTY_BEAT_MS = 10_000;
+export const PARTY_BEAT_MS = 5_000;
 /** No heartbeat for this long = gone (game closed, PC asleep). */
 export const PARTY_GONE_MS = 45_000;
 /** Gone this long = out of the party (room for a crash and a restart of the game). */

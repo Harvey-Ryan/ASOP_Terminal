@@ -179,7 +179,7 @@ describe('parties', () => {
     expect((await call(w.t.third, 'post', '/party/join', { code: 'nope' }).expect(400)).body.code).toBe('bad_request');
     expect((await call(w.t.third, 'post', '/party/join', { code: 'ZZZ-ZZZ' }).expect(404)).body.code).toBe('gone');
     // Someone not in any party: no party, no asks.
-    expect(await state(w.t.other)).toMatchObject({ party: null, asks: [], beatMs: 10_000 });
+    expect(await state(w.t.other)).toMatchObject({ party: null, asks: [], beatMs: 5_000 });
   });
 
   it('a full party lets nobody else in', async () => {
