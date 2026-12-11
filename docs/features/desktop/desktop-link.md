@@ -14,7 +14,8 @@
   `presence:read`, `presence:write` (v1.69.0, see home-panels.md),
   `market:read`, `jobs:read`, `jobs:write`, `loot:write` (see
   overlay-tabs.md), `web:link` (v1.70.0, one login below), `roles:read` (v1.73.0, see
-  home-panels.md), `help:read`, `help:write` (v1.74.0, see help-calls.md); a token
+  home-panels.md), `help:read`, `help:write` (v1.74.0, see help-calls.md),
+  `party:read`, `party:write` (v1.75.0, see parties.md); a token
   keeps the scopes it was signed in with; 90 days idle and it stops
   working; at most `MAX_DESKTOP_DEVICES` per person (the oldest is
   signed out). People see and sign out their apps on the same page.

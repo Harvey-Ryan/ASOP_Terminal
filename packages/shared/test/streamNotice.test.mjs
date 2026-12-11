@@ -16,7 +16,7 @@ test('topics with no known kind give an empty list (apps refetch everything)', (
 });
 
 test('every kind is reachable from a topic', () => {
-  const seen = JSON.parse(streamNotice(['loot-guild:1', 'events-guild:1', HELP_TOPIC])).kinds;
+  const seen = JSON.parse(streamNotice(['loot-guild:1', 'events-guild:1', HELP_TOPIC, 'party-me:1'])).kinds;
   assert.deepEqual([...seen].sort(), [...STREAM_NOTICE_KINDS].sort());
 });
 

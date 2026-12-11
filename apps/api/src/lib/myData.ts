@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { prisma } from './prisma.js';
 import { lockEvent, fillFromWaitlist, announceWaitlistMoves } from './waitlist.js';
 import { triggerBot } from './triggerBot.js';
-import { parseTicked, type WaitlistMove } from '@dem/shared';
+import { nextPartyLeader, parseTicked, type WaitlistMove } from '@dem/shared';
 
 export const DELETED_NAME = 'Deleted member';
 
@@ -82,6 +82,9 @@ export async function exportMyData(userId: string) {
     desktopActions,
     helpCalls,
     helpOnIt,
+    partyMember,
+    partiesLed,
+    partyAsks,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
@@ -321,6 +324,26 @@ export async function exportMyData(userId: string) {
       orderBy: { at: 'asc' },
       select: { helpCallId: true, at: true },
     }),
+    // Parties (v1.75.0): their membership (with what their app last sent), parties they lead, asks from or to them.
+    prisma.partyMember.findUnique({
+      where: { discordId: d },
+      select: {
+        squad: true,
+        squadLead: true,
+        joinedAt: true,
+        lastSeen: true,
+        away: true,
+        vitals: true,
+        vitalsAt: true,
+        party: { select: { code: true } },
+      },
+    }),
+    prisma.party.findMany({ where: { leaderId: d }, select: { code: true, private: true, createdAt: true } }),
+    prisma.partyAsk.findMany({
+      where: { OR: [{ fromId: d }, { toId: d }] },
+      orderBy: { at: 'asc' },
+      select: { kind: true, fromId: true, toId: true, at: true, expiresAt: true },
+    }),
   ]);
 
   // Trades on their listings, with the whole conversation (it's theirs too).
@@ -438,6 +461,10 @@ export async function exportMyData(userId: string) {
       actionsFromYourApps: desktopActions,
       helpCalls: helpCalls.map(({ _count, ...c }) => ({ ...c, peopleOnTheirWay: _count.onIt })),
       helpCallsYouAnswered: helpOnIt,
+      party: partyMember,
+      partiesYouLead: partiesLed,
+      // Other people's ids are left out: only whether it was from or to you.
+      partyAsks: partyAsks.map((a) => ({ kind: a.kind, fromYou: a.fromId === d, at: a.at, expiresAt: a.expiresAt })),
     },
   };
 }
@@ -571,6 +598,14 @@ export async function deleteMyData(userId: string): Promise<DeleteResult> {
       // Help calls (v1.74.0): their calls (with who answered them) and their "on my way"s.
       await tx.helpCall.deleteMany({ where: { discordId: d } });
       await tx.helpOnIt.deleteMany({ where: { discordId: d } });
+      // Parties (v1.75.0): out of their party, the lead of any party passed on (or the party ends), asks gone.
+      await tx.partyMember.deleteMany({ where: { discordId: d } });
+      for (const p of await tx.party.findMany({ where: { leaderId: d }, include: { members: true } })) {
+        const next = nextPartyLeader(p.members, d);
+        if (next) await tx.party.update({ where: { id: p.id }, data: { leaderId: next } });
+        else await tx.party.delete({ where: { id: p.id } });
+      }
+      await tx.partyAsk.deleteMany({ where: { OR: [{ fromId: d }, { toId: d }] } });
       // AI assistant (v1.56.0): their counts, flagged questions and notice go.
       await tx.aiUsage.deleteMany({ where: { discordId: d } });
       await tx.aiFlag.deleteMany({ where: { discordId: d } });

@@ -73,6 +73,8 @@ desktopAlertsRouter.get('/alerts/stream', requireDesktopToken('alerts:read'), as
     [
       ...guildIds.flatMap((g) => [`loot-guild:${g}`, `events-guild:${g}`]),
       ...(req.desktop!.scopes.includes('help:read') ? [HELP_TOPIC] : []),
+      // party (v1.75.0): this person's party or an ask for them changed.
+      ...(req.desktop!.scopes.includes('party:read') ? [`party-me:${req.desktop!.discordId}`] : []),
     ],
     (topics) => {
       if (!closed) res.write(`data: ${streamNotice(topics)}\n\n`);
