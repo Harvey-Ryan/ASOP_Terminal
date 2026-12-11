@@ -23,6 +23,7 @@ import { resetUserGuilds } from '../lib/userGuilds.js';
 import { resetDesktopAccessCache } from '../lib/desktopHome.js';
 import { forgetDesktopAppFeedForTests } from '../lib/desktopAppFeed.js';
 import { resetPartyLimits } from '../lib/desktopParty.js';
+import { resetModelState } from '../lib/desktopModels.js';
 import { createUser, createGuild, createGuildSettings, createEvent } from './factories.js';
 
 const app = createServer();
@@ -171,6 +172,8 @@ function fakeDiscord(guildId: string, members: Record<string, string[]>) {
             roles,
           })),
         );
+      if (u.includes('/models/list.json'))
+        return json({ v: 1, ships: { drak_cutlass_black: '123-0123456789abcdef' }, pilot: '9-0123456789abcdef' });
       return new Response('{}', { status: 404 }); // GitHub included: no published release
     }),
   );
@@ -400,6 +403,17 @@ describe('desktop API contract', () => {
     } finally {
       server.close();
     }
+
+    // 3D models (v1.78.0): the bucket's list and a link to one.
+    vi.stubEnv('DESKTOP_MODELS', 'on');
+    vi.stubEnv('MODELS_BUCKET', 'models');
+    vi.stubEnv('MODELS_ENDPOINT', 'https://storage.example');
+    vi.stubEnv('MODELS_ACCESS_KEY_ID', 'id');
+    vi.stubEnv('MODELS_SECRET_ACCESS_KEY', 'secret');
+    resetModelState();
+    await check('get', '/desktop/models', '/desktop/models', 200, token);
+    await check('get', '/desktop/models/{kind}/{name}', '/desktop/models/ship/drak_cutlass_black', 200, token);
+    await check('get', '/desktop/models/{kind}/{name}', '/desktop/models/ship/..%2Fx', 404, token);
 
     // Error reports (only sent when the player turned them on).
     await check('post', '/desktop/errors', '/desktop/errors', 202, token, { message: 'boom', kind: 'error' });

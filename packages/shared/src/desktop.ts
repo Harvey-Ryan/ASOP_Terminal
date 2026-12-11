@@ -32,6 +32,8 @@ export const DESKTOP_SCOPES = [
   // v1.75.0: parties (see your party and asks; make, join, run and leave one, heartbeat). Also needs DESKTOP_PARTIES=on.
   'party:read',
   'party:write',
+  // v1.78.0: Toad Uplink's 3D models (the list, and short-lived links to one). Also needs DESKTOP_MODELS=on.
+  'models:read',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 

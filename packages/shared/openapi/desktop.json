@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ASOP desktop API (/api/desktop)",
-    "version": "1.77.0",
+    "version": "1.78.0",
     "description": "Every route under /api/desktop, the API desktop apps (ASOP Overlay) use. ASOP Terminal owns this file;\nthe app keeps a pinned copy (smart-citizen-ASOP docs/api/) and its CI fails when that copy and this one differ.\nThe overlay tab routes are described in desktop-tabs.json and referenced from here.\n\nRules: a route under /api/desktop is added here in the same pull request (apps/api desktopContract.test.ts\nfails otherwise, and checks real answers against these schemas). Answers may gain fields; a field is never\nremoved or retyped while an app version that reads it is supported. Token routes answer 401 when the token\nis missing, revoked or idle for 90 days, and 403 code missing_scope when it lacks the scope listed."
   },
   "servers": [
@@ -2345,6 +2345,124 @@
           }
         }
       }
+    },
+    "/desktop/models": {
+      "get": {
+        "operationId": "models",
+        "summary": "Toad Uplink's 3D models: every model with its size and hash (DESKTOP_MODELS=on)",
+        "security": [
+          {
+            "desktopToken": ["models:read"]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ModelList"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/desktop/models/{kind}/{name}": {
+      "get": {
+        "operationId": "modelLink",
+        "summary": "A short-lived link to one model in the bucket (DESKTOP_MODELS=on). Which model is never logged.",
+        "security": [
+          {
+            "desktopToken": ["models:read"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["ship", "parts", "pilot", "item", "rig", "gear"]
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,100}$"
+            },
+            "description": "Lower-case letters, digits and _; 'pilot' for kind pilot"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ModelLink"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2410,7 +2528,8 @@
           "help:read",
           "help:write",
           "party:read",
-          "party:write"
+          "party:write",
+          "models:read"
         ]
       },
       "DeviceLinkStart": {
@@ -3605,6 +3724,88 @@
           },
           "serversUnavailable": {
             "type": "boolean"
+          }
+        }
+      },
+      "ModelList": {
+        "type": "object",
+        "required": ["serverNow", "models"],
+        "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "models": {
+            "type": "object",
+            "required": ["v", "ships", "parts", "pilot", "items", "rig", "gear"],
+            "properties": {
+              "v": {
+                "const": 1
+              },
+              "ships": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^\\d{1,9}-[0-9a-f]{16}$"
+                },
+                "description": "name -> \"size-<first 16 hex of SHA-256>\""
+              },
+              "parts": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^\\d{1,9}-[0-9a-f]{16}$"
+                },
+                "description": "name -> \"size-<first 16 hex of SHA-256>\""
+              },
+              "pilot": {
+                "type": "string",
+                "description": "size-hash, or '' when there is none"
+              },
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^\\d{1,9}-[0-9a-f]{16}$"
+                },
+                "description": "name -> \"size-<first 16 hex of SHA-256>\""
+              },
+              "rig": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^\\d{1,9}-[0-9a-f]{16}$"
+                },
+                "description": "name -> \"size-<first 16 hex of SHA-256>\""
+              },
+              "gear": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^\\d{1,9}-[0-9a-f]{16}$"
+                },
+                "description": "name -> \"size-<first 16 hex of SHA-256>\""
+              }
+            }
+          }
+        }
+      },
+      "ModelLink": {
+        "type": "object",
+        "required": ["serverNow", "url", "expiresAt"],
+        "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Works until expiresAt; GET only"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
