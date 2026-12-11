@@ -103,7 +103,7 @@ model GuildMember {
 /// Per-guild configuration for bot features and channel routing.
 /// Created on first bot interaction; all fields are optional until configured.
 model GuildSettings {
-  id                        String   @id @default(cuid())
+  id                        String    @id @default(cuid())
   /// Discord channel snowflake for posting forum threads
   forumChannelId            String?
   /// Discord channel snowflake for Discord Scheduled Events
@@ -112,64 +112,68 @@ model GuildSettings {
   voiceCategoryId           String?
   /// Discord channel snowflake for loot roll output
   lootChannelId             String?
-  timezone                  String   @default("UTC")
+  timezone                  String    @default("UTC")
   /// JSON: string[] — Discord role snowflake IDs allowed to create events (empty = admin-only)
-  eventCreatorRoles         String   @default("[]")
+  eventCreatorRoles         String    @default("[]")
   /// JSON: string[] — Discord role snowflake IDs allowed to edit module settings (empty = admin-only)
-  moduleEditorRoles         String   @default("[]")
+  moduleEditorRoles         String    @default("[]")
   /// JSON: string[] — Discord role snowflake IDs allowed to view events and loot on the dashboard
-  viewerRoles               String   @default("[]")
+  viewerRoles               String    @default("[]")
   /// Custom label for the DKP currency shown throughout the UI and bot messages (e.g. "Credits", "Points")
-  dkpLabel                  String   @default("DKP")
+  dkpLabel                  String    @default("DKP")
   /// Discord channel snowflake for standalone DKP auction announcements
   dkpAnnouncementChannelId  String?
   /// JSON: string[] — Discord role snowflake IDs allowed to create standalone loot sessions (empty = manager-only)
-  lootDraftCreatorRoles     String   @default("[]")
+  lootDraftCreatorRoles     String    @default("[]")
   /// Whether the Event Bot module is enabled for this guild
-  eventBotEnabled           Boolean  @default(true)
+  eventBotEnabled           Boolean   @default(true)
   /// Whether the DKP / Auctions module is enabled for this guild
-  dkpEnabled                Boolean  @default(true)
+  dkpEnabled                Boolean   @default(true)
   /// Whether the Loot module is enabled for this guild
-  lootEnabled               Boolean  @default(true)
+  lootEnabled               Boolean   @default(true)
   /// Whether the Exchange module is enabled for this guild
-  exchangeEnabled           Boolean  @default(true)
+  exchangeEnabled           Boolean   @default(true)
   /// Whether the Fleet Registry module is enabled for this guild
-  fleetEnabled              Boolean  @default(true)
+  fleetEnabled              Boolean   @default(true)
   /// Whether the Blueprints module is enabled for this guild
-  blueprintsEnabled         Boolean  @default(true)
+  blueprintsEnabled         Boolean   @default(true)
   /// Whether the Crafting Calculator module is enabled for this guild
-  craftingEnabled           Boolean  @default(true)
-  wikeloEnabled             Boolean  @default(true)
+  craftingEnabled           Boolean   @default(true)
+  wikeloEnabled             Boolean   @default(true)
   /// Whether the Activity (RoleCallBot) module is enabled for this guild
-  activityEnabled           Boolean  @default(true)
+  activityEnabled           Boolean   @default(true)
   /// Default duration in hours for new standalone DKP auctions (1–168)
-  dkpDefaultAuctionDuration Int      @default(24)
+  dkpDefaultAuctionDuration Int       @default(24)
   /// Minimum valid bid amount for DKP auctions (0 = no minimum)
-  dkpMinBid                 Int      @default(0)
+  dkpMinBid                 Int       @default(0)
   /// Default loot method for new sessions: RANDOM_ROLL | DKP | SNAKE_DRAFT
-  lootDefaultMethod         String   @default("RANDOM_ROLL")
+  lootDefaultMethod         String    @default("RANDOM_ROLL")
   /// RSI org tag for roster sync (e.g. "ASOP")
   rsiOrgTag                 String?
   /// The server's logo for briefings (v1.36.0): an uploaded image (/uploads/…) or https link
   logoUrl                   String?
+  /// Org notices for the game (v1.77.0): the main-menu line the desktop app shows, until when, and the hangout
+  gameNotice                String?
+  gameNoticeUntil           DateTime?
+  gameHangout               String?
   /// Short 4-char alphanumeric tag identifying this guild in alliance context (e.g. "ASOP")
   allianceTag               String?
   /// JSON: string[] — Discord role snowflake IDs allowed to manage alliances (empty = guild-manager-only)
-  allianceManagerRoles      String   @default("[]")
+  allianceManagerRoles      String    @default("[]")
   /// Listed in the ally directory, so other orgs can find this one by name or tag
-  allyDirectoryListed       Boolean  @default(false)
+  allyDirectoryListed       Boolean   @default(false)
   /// Private ally code (8 chars, no 0/O/1/I) another org can paste to send a
   /// request even when this org isn't listed. Generated on first use.
-  allyCode                  String?  @unique
+  allyCode                  String?   @unique
   /// Discord channel for ally notices: requests (with Accept / Reject buttons),
   /// answers, and allies leaving. Null = no notices (the Allies page badge only).
   allyNoticeChannelId       String?
   /// Whether regular members can see the Guild Activity and Event Planning heat maps
-  activityHeatmapPublic     Boolean  @default(true)
+  activityHeatmapPublic     Boolean   @default(true)
   /// Whether the Tournaments module is enabled for this guild
-  tournamentsEnabled        Boolean  @default(true)
+  tournamentsEnabled        Boolean   @default(true)
   /// When true, ELO ratings and change deltas are hidden from the tournament UI
-  tournamentHideElo         Boolean  @default(false)
+  tournamentHideElo         Boolean   @default(false)
   /// Discord forum channel snowflake where tournament threads are created by default
   tournamentChannelId       String?
   /// Discord text/announcement channel snowflake where H2H results are posted
@@ -182,16 +186,16 @@ model GuildSettings {
   /// Message id of the status embed the bot keeps editing (bot-managed)
   statusMessageId           String?
   /// Job board (v1.21.0): module switch, and an optional Discord channel where jobs are posted
-  jobsEnabled               Boolean  @default(true)
+  jobsEnabled               Boolean   @default(true)
   jobsChannelId             String?
   /// Officers hid the setup checklist card on the server page (v1.15.0); Module Settings still shows it
-  setupHidden               Boolean  @default(false)
+  setupHidden               Boolean   @default(false)
   /// Channel that message lives in, so a moved setting can clean up the old one (bot-managed)
   statusMessageChannelId    String?
   /// Hash of the last embed content posted, to skip edits when nothing changed (bot-managed)
   statusEmbedHash           String?
-  createdAt                 DateTime @default(now())
-  updatedAt                 DateTime @updatedAt
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
   guildId String @unique
   guild   Guild  @relation(fields: [guildId], references: [id], onDelete: Cascade)

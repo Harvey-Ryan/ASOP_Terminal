@@ -17,6 +17,9 @@ import {
   PRESENCE_TTL_MS,
   presenceLive,
   serverLabel,
+  gameNoticeLive,
+  type DesktopOrgNoticeDto,
+  type DesktopOrgNoticesDto,
   type DesktopAccessDto,
   type DesktopLootRecentDto,
   type DesktopLootRollDto,
@@ -382,4 +385,39 @@ export async function desktopRolesFor(req: Request, now = new Date()): Promise<D
     servers.push({ guildId: s.guildId, roles: memberRoleList(s.guildId, member.member.roles, list.data) });
   }
   return { serverNow: now.toISOString(), servers, serversUnavailable: unavailable };
+}
+
+// ── Org notices for the game (v1.77.0) ───────────────────────────────────────
+
+/**
+ * The main-menu notice and hangout of each server where the person is a viewer
+ * and one is set (docs/features/desktop/org-notices.md). A notice past its end
+ * is left out; servers with nothing set are left out.
+ */
+export async function desktopOrgNoticesFor(req: Request, now = new Date()): Promise<DesktopOrgNoticesDto> {
+  const access = await serverAccess(req);
+  const visible = access.servers.filter(canView);
+  const rows = visible.length
+    ? await prisma.guildSettings.findMany({
+        where: { guildId: { in: visible.map((s) => s.internalId) } },
+        select: { guildId: true, gameNotice: true, gameNoticeUntil: true, gameHangout: true },
+      })
+    : [];
+  const byId = new Map(rows.map((r) => [r.guildId, r]));
+  const servers: DesktopOrgNoticeDto[] = [];
+  for (const s of visible) {
+    const r = byId.get(s.internalId);
+    if (!r) continue;
+    const live = !!r.gameNotice && gameNoticeLive(r.gameNoticeUntil, now);
+    if (!live && !r.gameHangout) continue;
+    servers.push({
+      guildId: s.guildId,
+      tag: s.tag,
+      name: s.name,
+      notice: live ? r.gameNotice : null,
+      noticeUntil: live ? (r.gameNoticeUntil?.toISOString() ?? null) : null,
+      hangout: r.gameHangout ?? null,
+    });
+  }
+  return { serverNow: now.toISOString(), servers, serversUnavailable: access.unavailable };
 }

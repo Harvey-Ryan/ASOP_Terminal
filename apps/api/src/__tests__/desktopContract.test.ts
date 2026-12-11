@@ -298,6 +298,16 @@ describe('desktop API contract', () => {
     await check('put', '/desktop/presence', '/desktop/presence', 200, token, { inGame: true, sharing: true });
     await check('get', '/desktop/presence', '/desktop/presence', 200, token);
     await check('get', '/desktop/roles', '/desktop/roles', 200, token);
+    await prisma.guildSettings.updateMany({
+      where: { guild: { guildId: H.guildId } },
+      data: {
+        gameNotice: 'Op tonight',
+        gameNoticeUntil: new Date(Date.now() + 86_400_000),
+        gameHangout: 'Levski (Nyx)',
+      },
+    });
+    const orgNotices = await check('get', '/desktop/org-notices', '/desktop/org-notices', 200, token);
+    expect((orgNotices.data as { servers: unknown[] }).servers).toHaveLength(1);
 
     // Help calls (v1.74.0): Filler's call, which Member answers; then Member's own.
     const fillerCall = await prisma.helpCall.create({

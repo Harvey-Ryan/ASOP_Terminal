@@ -270,6 +270,9 @@ settingsRouter.get('/:guildId/settings', requireAuth, async (req, res) => {
         lootDefaultMethod: s?.lootDefaultMethod ?? 'RANDOM_ROLL',
         rsiOrgTag: s?.rsiOrgTag ?? null,
         logoUrl: s?.logoUrl ?? null,
+        gameNotice: s?.gameNotice ?? null,
+        gameNoticeUntil: s?.gameNoticeUntil?.toISOString() ?? null,
+        gameHangout: s?.gameHangout ?? null,
         allianceTag: s?.allianceTag ?? null,
       },
     } satisfies ApiResponse);

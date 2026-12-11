@@ -9,11 +9,18 @@ import {
   desktopLootLimit,
   type ApiResponse,
   type DesktopLootRecentDto,
+  type DesktopOrgNoticesDto,
   type DesktopPresenceDto,
   type DesktopRolesDto,
 } from '@dem/shared';
 import { requireDesktopToken } from '../../lib/desktopAuth.js';
-import { desktopLootFor, desktopPresenceFor, desktopRolesFor, writePresence } from '../../lib/desktopHome.js';
+import {
+  desktopLootFor,
+  desktopOrgNoticesFor,
+  desktopPresenceFor,
+  desktopRolesFor,
+  writePresence,
+} from '../../lib/desktopHome.js';
 
 export const desktopHomeRouter = Router();
 
@@ -47,6 +54,16 @@ desktopHomeRouter.get('/roles', requireDesktopToken('roles:read'), async (req: R
     res.json({ success: true, data } satisfies ApiResponse<DesktopRolesDto>);
   } catch (err) {
     failed(res, 'GET desktop/roles', err);
+  }
+});
+
+// v1.77.0: the main-menu notice and hangout of the person's servers (docs/features/desktop/org-notices.md).
+desktopHomeRouter.get('/org-notices', requireDesktopToken('events:read'), async (req: Request, res: Response) => {
+  try {
+    const data = await desktopOrgNoticesFor(req);
+    res.json({ success: true, data } satisfies ApiResponse<DesktopOrgNoticesDto>);
+  } catch (err) {
+    failed(res, 'GET desktop/org-notices', err);
   }
 });
 
