@@ -34,6 +34,8 @@ export const DESKTOP_SCOPES = [
   'party:write',
   // v1.78.0: Toad Uplink's 3D models (the list, and short-lived links to one). Also needs DESKTOP_MODELS=on.
   'models:read',
+  // v1.79.0: upload Toad's model files and replace the model list (MODELS_UPLOADERS and platform admins only).
+  'models:write',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 

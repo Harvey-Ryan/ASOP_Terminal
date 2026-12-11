@@ -4,9 +4,22 @@
 // before any sign-in check. Never logs which model was asked for.
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { desktopModelsOn, type ApiResponse, type DesktopModelLinkDto, type DesktopModelsDto } from '@dem/shared';
+import {
+  desktopModelsOn,
+  type ApiResponse,
+  type DesktopModelLinkDto,
+  type DesktopModelListWrittenDto,
+  type DesktopModelUploadsDto,
+  type DesktopModelsDto,
+} from '@dem/shared';
 import { requireDesktopToken } from '../../lib/desktopAuth.js';
-import { ModelError, desktopModelLink, desktopModelsFor } from '../../lib/desktopModels.js';
+import {
+  ModelError,
+  desktopModelLink,
+  desktopModelUploads,
+  desktopModelsFor,
+  writeModelList,
+} from '../../lib/desktopModels.js';
 
 export const desktopModelsRouter = Router();
 
@@ -50,6 +63,38 @@ desktopModelsRouter.get(
       res.json({ success: true, data } satisfies ApiResponse<DesktopModelLinkDto>);
     } catch (err) {
       failed(res, 'GET desktop/models/:kind/:name', err);
+    }
+  },
+);
+
+// v1.79.0: the uploaders (MODELS_UPLOADERS, platform admins) put Toad's files in.
+desktopModelsRouter.post(
+  '/models/uploads',
+  flagOn,
+  requireDesktopToken('models:write'),
+  (req: Request, res: Response) => {
+    try {
+      const d = req.desktop!;
+      const data = desktopModelUploads(d.tokenId, d.discordId, req.body);
+      res.set('Cache-Control', 'no-store');
+      res.json({ success: true, data } satisfies ApiResponse<DesktopModelUploadsDto>);
+    } catch (err) {
+      failed(res, 'POST desktop/models/uploads', err);
+    }
+  },
+);
+
+desktopModelsRouter.put(
+  '/models/list',
+  flagOn,
+  requireDesktopToken('models:write'),
+  async (req: Request, res: Response) => {
+    try {
+      const d = req.desktop!;
+      const data = await writeModelList(d.tokenId, { discordId: d.discordId, username: d.username }, req.body);
+      res.json({ success: true, data } satisfies ApiResponse<DesktopModelListWrittenDto>);
+    } catch (err) {
+      failed(res, 'PUT desktop/models/list', err);
     }
   },
 );

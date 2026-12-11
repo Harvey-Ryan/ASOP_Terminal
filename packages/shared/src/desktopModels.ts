@@ -135,6 +135,23 @@ const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '
 
 /** A GET link to `key` that works for `ttlS` seconds from `now` (S3 query-string signing, UNSIGNED-PAYLOAD). */
 export function presignModelGet(b: ModelBucket, key: string, now: Date, ttlS: number, c: SigCrypto): string {
+  return presignModel(b, 'GET', key, now, ttlS, c);
+}
+
+/**
+ * A GET or PUT link to `key` (S3 query-string signing, UNSIGNED-PAYLOAD). With
+ * `contentLength` the length is signed too, so a PUT link takes exactly that many
+ * bytes and nothing bigger can be sent with it.
+ */
+export function presignModel(
+  b: ModelBucket,
+  method: 'GET' | 'PUT',
+  key: string,
+  now: Date,
+  ttlS: number,
+  c: SigCrypto,
+  contentLength?: number,
+): string {
   const host0 = b.endpoint.replace(/^https:\/\//, '');
   const host = b.pathStyle ? host0 : `${b.bucket}.${host0}`;
   const path = (b.pathStyle ? `/${b.bucket}/` : '/') + key.split('/').map(enc).join('/');
@@ -144,22 +161,104 @@ export function presignModelGet(b: ModelBucket, key: string, now: Date, ttlS: nu
     .replace(/\.\d{3}/, ''); // 20261211T180000Z
   const day = stamp.slice(0, 8);
   const scope = `${day}/${b.region}/s3/aws4_request`;
+  const withLength = contentLength !== undefined;
+  const signedHeaders = withLength ? 'content-length;host' : 'host';
   const query: [string, string][] = [
     ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
     ['X-Amz-Credential', `${b.accessKeyId}/${scope}`],
     ['X-Amz-Date', stamp],
     ['X-Amz-Expires', String(ttlS)],
-    ['X-Amz-SignedHeaders', 'host'],
+    ['X-Amz-SignedHeaders', signedHeaders],
   ];
   const qs = query
     .map(([k, v]) => [enc(k), enc(v)] as const)
     .sort(([a], [b2]) => (a < b2 ? -1 : a > b2 ? 1 : 0))
     .map(([k, v]) => `${k}=${v}`)
     .join('&');
-  const canonical = ['GET', path, qs, `host:${host}\n`, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+  const headers = (withLength ? `content-length:${contentLength}\n` : '') + `host:${host}\n`;
+  const canonical = [method, path, qs, headers, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n');
   const toSign = ['AWS4-HMAC-SHA256', stamp, scope, c.sha256Hex(canonical)].join('\n');
   let k = c.hmac('AWS4' + b.secretAccessKey, day);
   for (const part of [b.region, 's3', 'aws4_request']) k = c.hmac(k, part);
   const sig = hex(c.hmac(k, toSign));
   return `https://${host}${path}?${qs}&X-Amz-Signature=${sig}`;
+}
+
+// ── Uploads (v1.79.0): the people named in MODELS_UPLOADERS put Toad's files in ──
+
+/**
+ * Who may upload models and replace the model list: the Discord ids in
+ * MODELS_UPLOADERS (comma-separated, env only: the repo is public), plus
+ * platform admins (checked by the API).
+ */
+export function modelUploadersFrom(env: Record<string, string | undefined>): string[] {
+  return (env['MODELS_UPLOADERS'] ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => /^\d{5,25}$/.test(s));
+}
+
+/** The biggest model file an upload link takes (the app refuses bigger ones too). */
+export const MODEL_MAX_BYTES = 16 * 1024 * 1024;
+/** Files one upload request may ask links for. */
+export const MODEL_UPLOAD_BATCH = 200;
+/** Upload links and list writes per device. */
+export const MODEL_UPLOAD_LIMITS = {
+  upload: [3000, 3_600_000],
+  listWrite: [30, 3_600_000],
+} as const;
+/** An upload link works this long (a slow home upload of a big file still fits). */
+export const MODEL_UPLOAD_TTL_S = 900;
+
+export interface ModelUploadAsk {
+  kind: ModelKind;
+  name: string;
+  size: number;
+}
+
+/** POST /models/uploads' body made safe, or a reason it can't be. */
+export function cleanUploadAsk(raw: unknown): { files: ModelUploadAsk[] } | { error: string } {
+  const files = (raw as { files?: unknown } | null)?.files;
+  if (!Array.isArray(files) || files.length === 0) return { error: 'files must be a list of { kind, name, size }' };
+  if (files.length > MODEL_UPLOAD_BATCH) return { error: `at most ${MODEL_UPLOAD_BATCH} files at a time` };
+  const out: ModelUploadAsk[] = [];
+  for (const f of files) {
+    const { kind, name, size } = (f ?? {}) as { kind?: unknown; name?: unknown; size?: unknown };
+    if (typeof kind !== 'string' || typeof name !== 'string' || !modelKey(kind, name))
+      return { error: `not a model: ${String(kind).slice(0, 20)}/${String(name).slice(0, 100)}` };
+    if (typeof size !== 'number' || !Number.isInteger(size) || size < 1 || size > MODEL_MAX_BYTES)
+      return { error: `${name}: size must be 1 to ${MODEL_MAX_BYTES} bytes` };
+    out.push({ kind: kind as ModelKind, name, size });
+  }
+  return { files: out };
+}
+
+export interface DesktopModelUploadDto {
+  kind: ModelKind;
+  name: string;
+  /** PUT the file's bytes here, with exactly `size` bytes (Content-Length is signed). */
+  url: string;
+}
+
+export interface DesktopModelUploadsDto {
+  serverNow: string;
+  expiresAt: string;
+  uploads: DesktopModelUploadDto[];
+}
+
+export interface DesktopModelListWrittenDto {
+  serverNow: string;
+  counts: { ships: number; parts: number; pilot: number; items: number; rig: number; gear: number };
+}
+
+/** How many of each kind a list holds (for the answer and the admin log). */
+export function modelListCounts(list: DesktopModelListDto): DesktopModelListWrittenDto['counts'] {
+  return {
+    ships: Object.keys(list.ships).length,
+    parts: Object.keys(list.parts).length,
+    pilot: list.pilot ? 1 : 0,
+    items: Object.keys(list.items).length,
+    rig: Object.keys(list.rig).length,
+    gear: Object.keys(list.gear).length,
+  };
 }

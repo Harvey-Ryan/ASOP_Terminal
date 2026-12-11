@@ -79,7 +79,8 @@
               "rate_limited",
               "bad_request",
               "no_model",
-              "unavailable"
+              "unavailable",
+              "not_uploader"
             ]
           }
         }

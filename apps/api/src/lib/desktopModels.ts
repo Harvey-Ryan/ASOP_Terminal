@@ -3,18 +3,28 @@
 // a person asks for is never logged or kept: it says what they fly and wear.
 
 import { createHash, createHmac } from 'node:crypto';
+import { adminLog } from './adminLog.js';
+import { isPlatformAdminId } from './platformAdmin.js';
 import {
   MODEL_LIMITS,
   MODEL_LINK_TTL_S,
+  MODEL_UPLOAD_LIMITS,
+  MODEL_UPLOAD_TTL_S,
   MODEL_LIST_CACHE_MS,
   MODEL_LIST_KEY,
   cleanModelList,
   createHelpLimiter,
   modelBucketFrom,
+  cleanUploadAsk,
   modelKey,
+  modelListCounts,
+  modelUploadersFrom,
+  presignModel,
   presignModelGet,
   type DesktopModelLinkDto,
   type DesktopModelListDto,
+  type DesktopModelListWrittenDto,
+  type DesktopModelUploadsDto,
   type DesktopModelsDto,
   type SigCrypto,
 } from '@dem/shared';
@@ -93,4 +103,81 @@ export function desktopModelLink(tokenId: string, kind: string, name: string, no
     url: presignModelGet(b, key, now, MODEL_LINK_TTL_S, sig),
     expiresAt: new Date(now.getTime() + MODEL_LINK_TTL_S * 1000).toISOString(),
   };
+}
+
+// ── Uploads (v1.79.0): MODELS_UPLOADERS and platform admins put Toad's files in ──
+
+function assertUploader(discordId: string): void {
+  if (!modelUploadersFrom(process.env).includes(discordId) && !isPlatformAdminId(discordId))
+    throw new ModelError(403, 'not_uploader', 'Only the model uploaders can do this.');
+}
+
+function allowUpload(kind: 'upload' | 'listWrite', tokenId: string, n: number, now: number): void {
+  for (let i = 0; i < n; i++)
+    if (!limits.allow(`${kind}:${tokenId}`, MODEL_UPLOAD_LIMITS[kind], now))
+      throw new ModelError(429, 'rate_limited', 'Too many uploads just now. Try again later.');
+}
+
+/** PUT links for each file asked for, each taking exactly the size given. */
+export function desktopModelUploads(
+  tokenId: string,
+  discordId: string,
+  body: unknown,
+  now = new Date(),
+): DesktopModelUploadsDto {
+  const b = bucket();
+  assertUploader(discordId);
+  const ask = cleanUploadAsk(body);
+  if ('error' in ask) throw new ModelError(400, 'bad_request', ask.error);
+  allowUpload('upload', tokenId, ask.files.length, now.getTime());
+  return {
+    serverNow: now.toISOString(),
+    expiresAt: new Date(now.getTime() + MODEL_UPLOAD_TTL_S * 1000).toISOString(),
+    uploads: ask.files.map((f) => ({
+      kind: f.kind,
+      name: f.name,
+      url: presignModel(b, 'PUT', modelKey(f.kind, f.name)!, now, MODEL_UPLOAD_TTL_S, sig, f.size),
+    })),
+  };
+}
+
+/** Replaces the bucket's list.json with the one sent (cleaned; refused when nothing is left). */
+export async function writeModelList(
+  tokenId: string,
+  who: { discordId: string; username: string },
+  body: unknown,
+  now = new Date(),
+  fetcher: typeof fetch = fetch,
+): Promise<DesktopModelListWrittenDto> {
+  const b = bucket();
+  assertUploader(who.discordId);
+  const list = cleanModelList((body as { list?: unknown } | null)?.list);
+  if (!list) throw new ModelError(400, 'bad_request', 'list must be { v: 1, ships: { name: "size-hash" }, ... }');
+  const counts = modelListCounts(list);
+  if (Object.values(counts).every((n) => n === 0))
+    throw new ModelError(400, 'bad_request', 'The list has no models in it.');
+  allowUpload('listWrite', tokenId, 1, now.getTime());
+  const text = JSON.stringify(list);
+  const size = Buffer.byteLength(text);
+  const url = presignModel(b, 'PUT', MODEL_LIST_KEY, now, 60, sig, size);
+  try {
+    const res = await fetcher(url, {
+      method: 'PUT',
+      body: text,
+      headers: { 'content-type': 'application/json', 'content-length': String(size) },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`bucket answered ${res.status}`);
+  } catch (err) {
+    console.warn('[desktop models] model list not written:', err instanceof Error ? err.message : err);
+    throw new ModelError(503, 'unavailable', 'The bucket did not take the list just now.');
+  }
+  listCache = { at: now.getTime(), list };
+  await adminLog({
+    kind: 'models.list',
+    summary: `Toad Uplink's model list replaced: ${counts.ships} ships, ${counts.items + counts.rig + counts.gear + counts.pilot} pilot and gear models`,
+    actor: who,
+    details: { counts },
+  });
+  return { serverNow: now.toISOString(), counts };
 }
