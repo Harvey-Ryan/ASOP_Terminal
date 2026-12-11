@@ -10,9 +10,10 @@ import {
   type ApiResponse,
   type DesktopLootRecentDto,
   type DesktopPresenceDto,
+  type DesktopRolesDto,
 } from '@dem/shared';
 import { requireDesktopToken } from '../../lib/desktopAuth.js';
-import { desktopLootFor, desktopPresenceFor, writePresence } from '../../lib/desktopHome.js';
+import { desktopLootFor, desktopPresenceFor, desktopRolesFor, writePresence } from '../../lib/desktopHome.js';
 
 export const desktopHomeRouter = Router();
 
@@ -36,6 +37,16 @@ desktopHomeRouter.get('/presence', requireDesktopToken('presence:read'), async (
     res.json({ success: true, data } satisfies ApiResponse<DesktopPresenceDto>);
   } catch (err) {
     failed(res, 'GET desktop/presence', err);
+  }
+});
+
+// v1.73.0: the person's Discord roles per ASOP server (docs/features/desktop/home-panels.md).
+desktopHomeRouter.get('/roles', requireDesktopToken('roles:read'), async (req: Request, res: Response) => {
+  try {
+    const data = await desktopRolesFor(req);
+    res.json({ success: true, data } satisfies ApiResponse<DesktopRolesDto>);
+  } catch (err) {
+    failed(res, 'GET desktop/roles', err);
   }
 });
 

@@ -22,6 +22,9 @@ import {
   type DesktopLootRollDto,
   type DesktopPresenceDto,
   type DesktopPresencePlayerDto,
+  type DesktopRolesDto,
+  type DesktopServerRolesDto,
+  memberRoleList,
   type DesktopTier,
 } from '@dem/shared';
 import { prisma } from './prisma.js';
@@ -30,7 +33,7 @@ import { assertEventCreator } from './assertEventCreator.js';
 import { assertEventViewer } from './assertEventViewer.js';
 import { assertModuleEnabled } from './assertModuleEnabled.js';
 import { getUserGuilds, GuildsUnavailableError } from './userGuilds.js';
-import { getGuildMemberList } from './discordRest.js';
+import { cachedDiscordGet, getGuildMember, getGuildMemberList } from './discordRest.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -338,4 +341,45 @@ export async function writePresence(
       where: { lastSeen: { lt: new Date(now.getTime() - PRESENCE_KEEP_MS) } },
     });
   return { me: meOf(row), written: true };
+}
+
+// ── Discord roles (v1.73.0) ───────────────────────────────────────────────────
+
+/** A server's role list for /roles, kept 5 minutes (names change rarely). */
+const ROLE_LIST_TTL_MS = 5 * 60_000;
+
+/**
+ * The person's Discord roles in each of their ASOP servers (the servers /me
+ * lists), so the app can map its features to org roles. Worked out when asked,
+ * never stored. A server whose member record or role list Discord can't give
+ * right now is left out and `serversUnavailable` is set: roles are never guessed.
+ */
+export async function desktopRolesFor(req: Request, now = new Date()): Promise<DesktopRolesDto> {
+  const me = req.desktop!.discordId;
+  const access = await serverAccess(req);
+  let unavailable = access.unavailable;
+  const servers: DesktopServerRolesDto[] = [];
+  for (const s of access.servers) {
+    const member = await getGuildMember(s.guildId, me);
+    if (member.status === 'unavailable') {
+      unavailable = true;
+      continue;
+    }
+    if (member.status === 'not-member') {
+      servers.push({ guildId: s.guildId, roles: [] });
+      continue;
+    }
+    const list = await cachedDiscordGet<{ id: string; name: string; position: number }[]>(
+      `desktop-roles:${s.guildId}`,
+      `/guilds/${s.guildId}/roles`,
+      `roles:${s.guildId}`,
+      ROLE_LIST_TTL_MS,
+    );
+    if (!list.ok) {
+      unavailable = true;
+      continue;
+    }
+    servers.push({ guildId: s.guildId, roles: memberRoleList(s.guildId, member.member.roles, list.data) });
+  }
+  return { serverNow: now.toISOString(), servers, serversUnavailable: unavailable };
 }

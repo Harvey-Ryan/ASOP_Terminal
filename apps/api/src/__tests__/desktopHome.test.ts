@@ -4,7 +4,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
-import type { DesktopLootRecentDto, DesktopPresenceDto, DesktopAccessDto } from '@dem/shared';
+import { DESKTOP_SCOPES } from '@dem/shared';
+import type { DesktopLootRecentDto, DesktopPresenceDto, DesktopAccessDto, DesktopRolesDto } from '@dem/shared';
 import { createServer } from '../server/app.js';
 import { resetDiscordRest } from '../lib/discordRest.js';
 import { resetUserGuilds } from '../lib/userGuilds.js';
@@ -55,8 +56,8 @@ const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 /** Fake Discord: who is in which server with which roles (and display name), and who manages it. */
 type Servers = Record<string, { members: Record<string, string[]>; managers?: string[] }>;
-/** `busy`: servers whose member lookups and lists fail (Discord 500); `busyLists`: only their member lists. */
-type Busy = { busy?: string[]; busyLists?: string[] };
+/** `busy`: servers whose member lookups and lists fail (Discord 500); `busyLists`: only their member lists; `busyRoles`: their role lists. */
+type Busy = { busy?: string[]; busyLists?: string[]; busyRoles?: string[] };
 function fakeDiscord(servers: Servers, names: Record<string, string> = {}, opts: Busy = {}) {
   vi.stubGlobal(
     'fetch',
@@ -85,6 +86,16 @@ function fakeDiscord(servers: Servers, names: Record<string, string> = {}, opts:
       if (one) {
         const roles = servers[one[1]!]?.members[one[2]!];
         return roles ? json({ user: { id: one[2], username: 'x' }, roles }) : new Response('{}', { status: 404 });
+      }
+      const roleList = /\/guilds\/([^/]+)\/roles$/.exec(u);
+      if (roleList) {
+        if (opts.busyRoles?.includes(roleList[1]!)) return new Response('{}', { status: 500 });
+        // Every role id used in the server, named after itself, plus @everyone (id = server id).
+        const ids = [...new Set(Object.values(servers[roleList[1]!]?.members ?? {}).flat())];
+        return json([
+          { id: roleList[1], name: '@everyone', position: 0 },
+          ...ids.map((id, i) => ({ id, name: `Role ${id}`, position: i + 1 })),
+        ]);
       }
       const list = /\/guilds\/([^/]+)\/members\?/.exec(u);
       if (list)
@@ -207,6 +218,43 @@ describe('GET /me access', () => {
     ]);
     // No viewer or creator roles set: everyone there is a member.
     expect((await access(w.stranger)).map((a) => a.tier)).toEqual(['member']);
+  });
+});
+
+describe('GET /roles', () => {
+  const roles = async (token: string) =>
+    (await request(app).get('/api/desktop/roles').set(auth(token)).expect(200)).body.data as DesktopRolesDto;
+
+  it("gives the person's own roles in each of their ASOP servers, named, @everyone left out", async () => {
+    const w = await world();
+    expect(await roles(await linkDevice(w.officer))).toMatchObject({
+      servers: [{ guildId: w.H.guildId, roles: [{ id: 'h-off', name: 'Role h-off' }] }],
+      serversUnavailable: false,
+    });
+    const both = await roles(await linkDevice(w.both));
+    expect(both.servers.map((s) => s.roles.map((r) => r.id))).toEqual([['h-view'], ['l-view']]);
+    // No roles: the server is listed with none.
+    expect((await roles(await linkDevice(w.plain))).servers).toEqual([{ guildId: w.H.guildId, roles: [] }]);
+  });
+
+  it('leaves out a server whose role list Discord cannot give, and says so', async () => {
+    const busy = { busyRoles: [] as string[] };
+    const w = await world(busy);
+    busy.busyRoles.push(w.L.guildId);
+    const r = await roles(await linkDevice(w.both));
+    expect(r.servers.map((s) => s.guildId)).toEqual([w.H.guildId]);
+    expect(r.serversUnavailable).toBe(true);
+  });
+
+  it('asks a token from before v1.73.0 to sign in again', async () => {
+    const w = await world();
+    const token = await linkDevice(w.viewer);
+    await prisma.desktopToken.updateMany({
+      where: { userId: w.viewer.user.id },
+      data: { scopes: JSON.stringify(DESKTOP_SCOPES.filter((s) => s !== 'roles:read')) },
+    });
+    const res = await request(app).get('/api/desktop/roles').set(auth(token)).expect(403);
+    expect(res.body.code).toBe('missing_scope');
   });
 });
 
