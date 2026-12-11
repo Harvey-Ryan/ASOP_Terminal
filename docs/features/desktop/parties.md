@@ -25,7 +25,7 @@
   `POST /party/asks/:id { yes }`, like requests. Invites and requests wait
   `PARTY_ASK_MS` (2 min). Notes (`yes`, `no`, `out`, `ended`) are sent once:
   `GET /party` deletes them as it reads them.
-- Heartbeat (`PUT /party/beat { away, vitals? }`, every `PARTY_BEAT_MS` = 10 s
+- Heartbeat (`PUT /party/beat { away, vitals? }`, every `PARTY_BEAT_MS` = 5 s
   while in a party): online / away, and health, oxygen and fuel (whole per
   cent, nothing else kept), shown only to the party and only while online; a
   beat without vitals empties them. No beat for 45 s = gone; 15 minutes =
