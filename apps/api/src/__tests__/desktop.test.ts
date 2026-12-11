@@ -141,6 +141,7 @@ describe('device sign-in', () => {
         'help:write',
         'party:read',
         'party:write',
+        'models:read',
       ],
     });
     const token = tok.body.data.token as string;

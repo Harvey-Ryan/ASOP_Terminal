@@ -971,3 +971,4 @@ export * from './desktopTabs.js';
 export * from './desktopHelp.js';
 export * from './desktopParty.js';
 export * from './desktopOrgNotices.js';
+export * from './desktopModels.js';
