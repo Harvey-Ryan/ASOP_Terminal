@@ -53,6 +53,13 @@
   reader's servers without a viewer role.
 - Your data: the presence row is exported (`desktopApps.inGamePresence`) and
   deleted.
+- Discord roles (v1.73.0): `GET /api/desktop/roles` (scope `roles:read`,
+  `desktopRolesFor`) gives the person's own roles in each server `/me` lists
+  (`{ id, name }`, highest first, @everyone left out, `memberRoleList` in
+  `desktop.ts`), so the app maps its features to org roles. Worked out when
+  asked and never stored; role lists are kept 5 minutes. A server whose member
+  record or role list Discord can't give is left out with
+  `serversUnavailable: true`. Tokens from before it get 403 `missing_scope`.
 - Tests: `desktopHome.test.ts` (tiers, tiers with Discord busy, loot rows
   and `delivered` per tier, Loot off, shares, presence opt-in/out, the 180 s
   rule, viewer-only, unreadable member lists, RSI handles, debounce, old

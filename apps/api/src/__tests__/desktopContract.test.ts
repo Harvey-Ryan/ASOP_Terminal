@@ -157,6 +157,11 @@ function fakeDiscord(guildId: string, members: Record<string, string[]>) {
         const roles = one[1] === guildId ? members[one[2]!] : undefined;
         return roles ? json({ user: { id: one[2], username: 'x' }, roles }) : new Response('{}', { status: 404 });
       }
+      if (u.endsWith(`/guilds/${guildId}/roles`))
+        return json([
+          { id: guildId, name: '@everyone', position: 0 },
+          { id: 'view', name: 'Viewer', position: 1 },
+        ]);
       if (new RegExp(`/guilds/${guildId}/members\\?`).test(u))
         return json(
           Object.entries(members).map(([id, roles]) => ({
@@ -284,6 +289,7 @@ describe('desktop API contract', () => {
     await check('get', '/desktop/loot/recent', '/desktop/loot/recent', 200, token);
     await check('put', '/desktop/presence', '/desktop/presence', 200, token, { inGame: true, sharing: true });
     await check('get', '/desktop/presence', '/desktop/presence', 200, token);
+    await check('get', '/desktop/roles', '/desktop/roles', 200, token);
 
     // Overlay tabs (reads).
     await check('get', '/desktop/loot', '/desktop/loot', 200, token);

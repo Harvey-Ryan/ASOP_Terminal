@@ -24,6 +24,8 @@ export const DESKTOP_SCOPES = [
   'loot:write',
   // One login (v1.70.0): the app's "Open on website" links arrive signed in. Also needs DESKTOP_WEB_LINK=on.
   'web:link',
+  // v1.73.0: the person's Discord roles per ASOP server, so the app maps features to org roles.
+  'roles:read',
 ] as const;
 export type DesktopScope = (typeof DESKTOP_SCOPES)[number];
 
@@ -632,6 +634,41 @@ export interface DesktopPresenceDto {
   serversUnavailable: boolean;
   me: { sharing: boolean; inGame: boolean };
   players: DesktopPresencePlayerDto[];
+}
+
+// ---- Discord roles (v1.73.0) -----------------------------------------------------------------
+
+/** One Discord role the person holds in a server. */
+export interface DesktopRoleDto {
+  id: string;
+  name: string;
+}
+
+export interface DesktopServerRolesDto {
+  guildId: string;
+  /** Highest first, @everyone left out */
+  roles: DesktopRoleDto[];
+}
+
+export interface DesktopRolesDto {
+  serverNow: string;
+  /** The person's ASOP servers whose roles Discord could give (the same servers as /me's access) */
+  servers: DesktopServerRolesDto[];
+  /** Discord couldn't list the person's servers, or say their roles in some: those aren't in `servers` */
+  serversUnavailable: boolean;
+}
+
+/** The roles a member holds, named from the server's role list, highest first, @everyone left out. */
+export function memberRoleList(
+  guildId: string,
+  held: readonly string[],
+  all: readonly { id: string; name: string; position: number }[],
+): DesktopRoleDto[] {
+  const mine = new Set(held);
+  return all
+    .filter((r) => r.id !== guildId && mine.has(r.id))
+    .sort((a, b) => b.position - a.position)
+    .map(({ id, name }) => ({ id, name }));
 }
 
 // ---- Live notice kinds (v1.72.0) -------------------------------------------------------------
