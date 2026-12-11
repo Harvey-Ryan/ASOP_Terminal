@@ -98,6 +98,9 @@ async function world() {
       expiresAt: new Date(Date.now() + 60_000),
     },
   });
+  await prisma.partyEvent.create({
+    data: { partyId: party.id, kind: 'emote', what: 'o7', fromId: d, fromName: 'Rook', toId: '999000333' },
+  });
   // Overlay tabs (writes): a job taken from the overlay.
   await prisma.desktopActionLog.create({
     data: {
@@ -271,6 +274,7 @@ describe('your data', () => {
     expect(data.desktopApps.partiesYouLead).toEqual([expect.objectContaining({ code: 'RKP7QM' })]);
     expect(data.desktopApps.partyAsks).toEqual([expect.objectContaining({ kind: 'invite', fromYou: false })]);
     expect(JSON.stringify(data.desktopApps.partyAsks)).not.toContain('999000444');
+    expect(data.desktopApps.partyCallsYouSent).toEqual([expect.objectContaining({ kind: 'emote', what: 'o7' })]);
     expect(data.desktopApps.devices).toEqual([
       expect.objectContaining({ label: "Rook's PC", webLinks: [expect.objectContaining({ path: '/dashboard/jobs' })] }),
     ]);
@@ -320,6 +324,7 @@ describe('your data', () => {
       leaderId: '999000333',
     });
     expect(await prisma.partyAsk.count({ where: { toId: d } })).toBe(0);
+    expect(await prisma.partyEvent.count({ where: { fromId: d } })).toBe(0);
     expect(await prisma.desktopToken.count({ where: { userId: w.user.id } })).toBe(0);
     expect(await prisma.desktopWebLink.count({ where: { codeHash: 'hash-of-a-web-link' } })).toBe(0);
     expect(await prisma.aiUsage.count({ where: { discordId: d } })).toBe(0);

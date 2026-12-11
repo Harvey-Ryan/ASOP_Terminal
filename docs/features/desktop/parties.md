@@ -44,7 +44,21 @@
   they lead and their asks (from or to them, without the other person's id);
   delete takes them out, passes on any lead (or ends the party) and removes
   their asks.
-- Not in yet: crew calls, emotes and callouts (next), blocks, the game's own
-  party, ship states.
+- Crew calls, emotes and callouts (v1.76.0, `PartyEvent`):
+  `POST /party/calls { kind: call|emote, what, to? }` (any member; crew calls
+  `PARTY_CREW_CALLS`, emotes `PARTY_EMOTES`; an emote may go to one member)
+  and `POST /party/callouts { what, to: all|A-F }` (`PARTY_CALLOUTS`: the
+  leader to everyone or a squad, a squad lead to their own squad only). Both
+  answer `{ id, heard }` (members it reaches who are online). Members get them
+  in `events` of `GET /party?since=` and the beat (`since` = the newest id they
+  have, `eventsTop`; none sent = none returned, so an app starting up doesn't
+  replay old calls): only ones that reach them (`partyEventReaches`: a callout
+  to a squad, that squad as it is now), from the last 2 minutes
+  (`PARTY_EVENT_KEEP_MS`) and since they joined. Each one sends `party-me` to
+  every member, so they arrive at once. One per 2 s and 30 per 10 minutes per
+  person, counting only calls that are sent. Old ones are deleted now and then
+  with raw SQL (no notice); they go with their party. Your data: the calls they
+  sent are exported; delete removes those sent by or to them.
+- Not in yet: blocks, the game's own party, ship states.
 - Tests: `desktopParty.test.ts`, `desktopParty.test.mjs` in shared, the
   contract test, `myData.test.ts`.

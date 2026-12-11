@@ -24,8 +24,54 @@ export const PARTY_ASK_MS = 2 * 60_000;
 /** A note to one member ("you're in", "not this time", "taken out", "party ended") is shown once within this. */
 export const PARTY_NOTICE_MS = 60_000;
 
+/** Crew calls (any member, to the whole party). */
+export const PARTY_CREW_CALLS = [
+  'form-up',
+  'on-me',
+  'hold',
+  'quantum',
+  'weapons-free',
+  'pirates',
+  'toad-down',
+  'regroup',
+  'head-home',
+  'gg',
+] as const;
+/** Emotes (any member, to the party or to one member). */
+export const PARTY_EMOTES = ['o7', 'gg', 'thanks', 'hand'] as const;
+/** Callouts: the leader to everyone or one squad, a squad lead to their own squad. */
+export const PARTY_CALLOUTS = ['form-on-me', 'move-out', 'hold', 'weapons-free', 'regroup', 'head-home'] as const;
+export type PartyEventKind = 'call' | 'emote' | 'callout';
+/** A call, emote or callout reaches the party within this long (older ones are never sent). */
+export const PARTY_EVENT_KEEP_MS = 2 * 60_000;
+
+/** What a call may say for its kind, else null. */
+export function partyEventWhat(kind: unknown, what: unknown): string | null {
+  const list: readonly string[] | null =
+    kind === 'call' ? PARTY_CREW_CALLS : kind === 'emote' ? PARTY_EMOTES : kind === 'callout' ? PARTY_CALLOUTS : null;
+  return list && typeof what === 'string' && list.includes(what) ? what : null;
+}
+
+/**
+ * Whether a stored call reaches `reader`: the sender and the one it was said
+ * to always; an emote to one member reaches only those two; a callout to a
+ * squad only that squad's members (as they are now).
+ */
+export function partyEventReaches(
+  e: { fromId: string; toId: string | null; toSquad: string | null },
+  reader: { discordId: string; squad: string },
+): boolean {
+  if (e.fromId === reader.discordId || e.toId === reader.discordId) return true;
+  if (e.toId) return false;
+  if (e.toSquad && e.toSquad !== 'all') return reader.squad === e.toSquad;
+  return true;
+}
+
 /** Limits per person (in memory): [how many, per how many ms]. */
 export const PARTY_LIMITS = {
+  /** Calls, emotes and callouts together: one per 2 s, and 30 per 10 minutes. */
+  call: [1, 2_000],
+  calls: [30, 10 * 60_000],
   create: [10, 10 * 60_000],
   join: [20, 10 * 60_000],
   invite: [20, 10 * 60_000],
@@ -151,6 +197,23 @@ export interface DesktopPartyViewDto {
   members: DesktopPartyMemberDto[];
 }
 
+export interface DesktopPartyEventDto {
+  /** Increasing; send the highest you have as `since` */
+  id: number;
+  kind: PartyEventKind;
+  what: string;
+  fromId: string;
+  fromName: string;
+  /** You sent it */
+  you: boolean;
+  /** An emote said to one member */
+  toId: string | null;
+  toYou: boolean;
+  /** A callout's squad, or 'all'; null for calls and emotes */
+  toSquad: string | null;
+  at: string;
+}
+
 export interface DesktopPartyDto {
   serverNow: string;
   /** Your party, or null */
@@ -159,6 +222,20 @@ export interface DesktopPartyDto {
   asks: DesktopPartyAskDto[];
   /** How often to send the heartbeat while in a party */
   beatMs: number;
+  /**
+   * Calls, emotes and callouts that reach you, newer than the `since` you sent
+   * (none when you sent none), from the last 2 minutes and since you joined.
+   */
+  events: DesktopPartyEventDto[];
+  /** The newest event id in your party (0 = none): send it as `since` next time */
+  eventsTop: number;
+}
+
+/** What POST /desktop/party/calls and /callouts answer. */
+export interface DesktopPartyCallDto {
+  id: number;
+  /** Members it reaches who are online now (you not counted) */
+  heard: number;
 }
 
 /** What a party write answers: what happened, and the state after it. */

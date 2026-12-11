@@ -6,6 +6,8 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import {
   desktopPartiesOn,
+  PARTY_SQUADS,
+  partyEventWhat,
   partySquad,
   partyVitals,
   type ApiResponse,
@@ -23,6 +25,8 @@ import {
   joinParty,
   leaveParty,
   partyBeat,
+  partyCall,
+  partyCallout,
   partyStateFor,
   setPartyPrivate,
   takeOut,
@@ -49,6 +53,11 @@ const body = (req: Request): Record<string, unknown> => {
 };
 const me = (req: Request) => ({ discordId: req.desktop!.discordId, username: req.desktop!.username });
 const DISCORD_ID = /^\d{5,25}$/;
+/** An event id the app sent as `since`, or null (none, or not a whole number). */
+const sinceOf = (v: unknown): number | null => {
+  const n = typeof v === 'string' && /^\d{1,12}$/.test(v) ? Number(v) : v;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
+};
 const targetOf = (req: Request) => {
   const id = String(req.params['discordId'] ?? '');
   if (!DISCORD_ID.test(id)) throw bad();
@@ -77,7 +86,9 @@ function route(scope: DesktopScope, where: string, run: (req: Request) => Promis
 
 desktopPartyRouter.get(
   '/party',
-  ...route('party:read', 'GET desktop/party', (req): Promise<DesktopPartyDto> => partyStateFor(req.desktop!.discordId)),
+  ...route('party:read', 'GET desktop/party', (req): Promise<DesktopPartyDto> =>
+    partyStateFor(req.desktop!.discordId, new Date(), sinceOf(req.query['since'])),
+  ),
 );
 
 desktopPartyRouter.post(
@@ -111,7 +122,7 @@ desktopPartyRouter.put(
   ...route('party:write', 'PUT desktop/party/beat', (req) => {
     const b = body(req);
     if (typeof b['away'] !== 'boolean') throw bad('Send away (true or false)');
-    return partyBeat(me(req), { away: b['away'], vitals: partyVitals(b['vitals']) });
+    return partyBeat(me(req), { away: b['away'], vitals: partyVitals(b['vitals']), since: sinceOf(b['since']) });
   }),
 );
 
@@ -158,5 +169,31 @@ desktopPartyRouter.post(
     const yes = body(req)['yes'];
     if (typeof yes !== 'boolean') throw bad('Send yes (true or false)');
     return answerAsk(me(req), String(req.params['id']), yes);
+  }),
+);
+
+desktopPartyRouter.post(
+  '/party/calls',
+  ...route('party:write', 'POST desktop/party/calls', (req) => {
+    const b = body(req);
+    const kind = b['kind'];
+    if (kind !== 'call' && kind !== 'emote') throw bad('kind is call or emote');
+    const what = partyEventWhat(kind, b['what']);
+    if (!what) throw bad('Unknown call');
+    const to = b['to'] ?? null;
+    if (to !== null && (typeof to !== 'string' || !DISCORD_ID.test(to))) throw bad("to is a member's discordId");
+    return partyCall(me(req), kind, what, to);
+  }),
+);
+
+desktopPartyRouter.post(
+  '/party/callouts',
+  ...route('party:write', 'POST desktop/party/callouts', (req) => {
+    const b = body(req);
+    const what = partyEventWhat('callout', b['what']);
+    const to = b['to'];
+    if (!what) throw bad('Unknown callout');
+    if (to !== 'all' && !(PARTY_SQUADS as readonly unknown[]).includes(to)) throw bad('to is all or a squad A-F');
+    return partyCallout(me(req), what, to as string);
   }),
 );

@@ -334,6 +334,85 @@ describe('parties', () => {
     expect(await prisma.party.count()).toBe(0);
   });
 
+  it('crew calls and emotes reach the party; an emote to one member reaches only them', async () => {
+    const w = await world();
+    const code = (await write(w.t.lead, 'post', '/party')).state.party!.code;
+    await write(w.t.mate, 'post', '/party/join', { code });
+    await write(w.t.third, 'post', '/party/join', { code });
+    const top = (await state(w.t.third)).eventsTop;
+    expect(top).toBe(0);
+
+    const sent = (await call(w.t.lead, 'post', '/party/calls', { kind: 'call', what: 'form-up' }).expect(200)).body
+      .data;
+    expect(sent.heard).toBe(2);
+    resetPartyLimits();
+    await call(w.t.mate, 'post', '/party/calls', { kind: 'emote', what: 'o7', to: w.lead.id }).expect(200);
+    const seenBy = async (t: string) =>
+      ((await call(t, 'get', '/party?since=0').expect(200)).body.data as DesktopPartyDto).events.map(
+        (e) => `${e.fromName}:${e.what}${e.toYou ? ':to-you' : ''}${e.you ? ':you' : ''}`,
+      );
+    expect(await seenBy(w.t.lead)).toEqual(['Lead:form-up:you', 'Mate:o7:to-you']);
+    expect(await seenBy(w.t.mate)).toEqual(['Lead:form-up', 'Mate:o7:you']);
+    expect(await seenBy(w.t.third)).toEqual(['Lead:form-up']);
+    // No since: no events (an app starting up doesn't replay old calls); since = the newest: nothing new.
+    const plain = await state(w.t.third);
+    expect(plain.events).toEqual([]);
+    expect((await call(w.t.third, 'get', `/party?since=${plain.eventsTop}`)).body.data.events).toEqual([]);
+    // The beat carries them too.
+    resetPartyLimits();
+    await call(w.t.lead, 'post', '/party/calls', { kind: 'call', what: 'hold' }).expect(200);
+    const beat = (await call(w.t.third, 'put', '/party/beat', { away: false, since: plain.eventsTop }).expect(200)).body
+      .data as DesktopPartyDto;
+    expect(beat.events.map((e) => e.what)).toEqual(['hold']);
+
+    resetPartyLimits();
+    await call(w.t.lead, 'post', '/party/calls', { kind: 'call', what: 'o7' }).expect(400); // not a crew call
+    await call(w.t.lead, 'post', '/party/calls', { kind: 'call', what: 'hold', to: w.mate.id }).expect(400);
+    await call(w.t.lead, 'post', '/party/calls', { kind: 'emote', what: 'gg', to: w.other.id }).expect(404);
+    await call(w.t.other, 'post', '/party/calls', { kind: 'emote', what: 'gg' }).expect(400); // no party
+    // One call per 2 seconds (refused ones don't count).
+    await call(w.t.lead, 'post', '/party/calls', { kind: 'emote', what: 'gg' }).expect(200);
+    expect((await call(w.t.lead, 'post', '/party/calls', { kind: 'emote', what: 'gg' })).status).toBe(429);
+  });
+
+  it('callouts: the leader to everyone or a squad, a squad lead to their own squad only', async () => {
+    const w = await world();
+    const code = (await write(w.t.lead, 'post', '/party')).state.party!.code;
+    await write(w.t.mate, 'post', '/party/join', { code });
+    await write(w.t.third, 'post', '/party/join', { code });
+    await write(w.t.lead, 'patch', `/party/members/${w.mate.id}`, { squad: 'A', squadLead: true });
+    await write(w.t.lead, 'patch', `/party/members/${w.third.id}`, { squad: 'B' });
+
+    expect(
+      (await call(w.t.lead, 'post', '/party/callouts', { what: 'move-out', to: 'B' }).expect(200)).body.data.heard,
+    ).toBe(1);
+    resetPartyLimits();
+    await call(w.t.mate, 'post', '/party/callouts', { what: 'hold', to: 'B' }).expect(403); // not their squad
+    await call(w.t.third, 'post', '/party/callouts', { what: 'hold', to: 'B' }).expect(403); // not a lead
+    await call(w.t.mate, 'post', '/party/callouts', { what: 'hold', to: 'A' }).expect(200);
+    resetPartyLimits();
+    await call(w.t.lead, 'post', '/party/callouts', { what: 'nope', to: 'all' }).expect(400);
+    await call(w.t.lead, 'post', '/party/callouts', { what: 'regroup', to: 'all' }).expect(200);
+
+    const got = async (t: string) =>
+      ((await call(t, 'get', '/party?since=0').expect(200)).body.data as DesktopPartyDto).events.map(
+        (e) => `${e.what}>${e.toSquad}`,
+      );
+    expect(await got(w.t.third)).toEqual(['move-out>B', 'regroup>all']);
+    expect(await got(w.t.mate)).toEqual(['hold>A', 'regroup>all']);
+    expect(await got(w.t.lead)).toEqual(['move-out>B', 'regroup>all']);
+  });
+
+  it('calls older than 2 minutes, or from before you joined, are never sent', async () => {
+    const w = await world();
+    const code = (await write(w.t.lead, 'post', '/party')).state.party!.code;
+    await call(w.t.lead, 'post', '/party/calls', { kind: 'call', what: 'gg' }).expect(200);
+    await write(w.t.mate, 'post', '/party/join', { code });
+    expect((await call(w.t.mate, 'get', '/party?since=0')).body.data.events).toEqual([]);
+    await prisma.partyEvent.updateMany({ data: { at: new Date(Date.now() - 3 * 60 * SEC) } });
+    expect((await call(w.t.lead, 'get', '/party?since=0')).body.data.events).toEqual([]);
+  });
+
   it('tokens from before parties are asked to sign in again', async () => {
     const w = await world();
     await prisma.desktopToken.updateMany({

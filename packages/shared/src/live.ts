@@ -96,6 +96,8 @@ export const LIVE_MODELS: Record<string, LiveModelSpec> = {
     topics: async (r, look) => partyMeTopics(look, str(r.partyId), str(r.discordId)),
   },
   PartyAsk: { keys: ['toId'], topics: async (r) => [t('party-me', r.toId)] },
+  // A crew call, emote or callout: everyone in the party refetches at once (who it reaches is checked then).
+  PartyEvent: { keys: ['partyId'], topics: async (r, look) => partyMeTopics(look, str(r.partyId), null) },
 };
 
 async function partyMeTopics(look: LiveLookups, partyId: string | null, also: string | null) {

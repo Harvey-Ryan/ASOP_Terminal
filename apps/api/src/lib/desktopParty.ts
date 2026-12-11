@@ -20,8 +20,10 @@ import {
   PARTY_BEAT_MS,
   PARTY_LIMITS,
   PARTY_MAX,
+  PARTY_EVENT_KEEP_MS,
   PARTY_NOTICE_MS,
   PARTY_SQUADS,
+  partyEventReaches,
   createHelpLimiter,
   formatPartyCode,
   newPartyCode,
@@ -30,6 +32,9 @@ import {
   partyMemberDropped,
   partyMemberState,
   type DesktopPartyAskDto,
+  type DesktopPartyCallDto,
+  type DesktopPartyEventDto,
+  type PartyEventKind,
   type DesktopPartyDto,
   type DesktopPartyMemberDto,
   type DesktopPartyWriteDto,
@@ -144,7 +149,11 @@ async function joinTx(tx: Tx, who: Me, partyId: string, now: Date): Promise<void
 const iso = (d: Date) => d.toISOString();
 
 /** The person's party and asks. Notes are sent once: they are deleted as they are read. */
-export async function partyStateFor(discordId: string, now = new Date()): Promise<DesktopPartyDto> {
+export async function partyStateFor(
+  discordId: string,
+  now = new Date(),
+  since: number | null = null,
+): Promise<DesktopPartyDto> {
   const mine = await prisma.partyMember.findUnique({ where: { discordId } });
   if (mine && (await prisma.partyMember.count({ where: { partyId: mine.partyId, lastSeen: { lt: dropLine(now) } } })))
     await change((tx) => tidyTx(tx, mine.partyId, now));
@@ -197,6 +206,37 @@ export async function partyStateFor(discordId: string, now = new Date()): Promis
     };
   }
 
+  // Calls, emotes and callouts newer than `since` that reach the reader (last 2 min, since they joined).
+  let events: DesktopPartyEventDto[] = [];
+  let eventsTop = 0;
+  const me = party?.members.find((m) => m.discordId === discordId);
+  if (party && me) {
+    eventsTop = (await prisma.partyEvent.findFirst({ where: { partyId: party.id }, orderBy: { id: 'desc' } }))?.id ?? 0;
+    if (since !== null) {
+      const floor = Math.max(now.getTime() - PARTY_EVENT_KEEP_MS, me.joinedAt.getTime());
+      events = (
+        await prisma.partyEvent.findMany({
+          where: { partyId: party.id, id: { gt: since }, at: { gte: new Date(floor) } },
+          orderBy: { id: 'asc' },
+          take: 30,
+        })
+      )
+        .filter((e) => partyEventReaches(e, me))
+        .map((e) => ({
+          id: e.id,
+          kind: e.kind as PartyEventKind,
+          what: e.what,
+          fromId: e.fromId,
+          fromName: e.fromName,
+          you: e.fromId === discordId,
+          toId: e.toId,
+          toYou: e.toId === discordId,
+          toSquad: e.toSquad,
+          at: iso(e.at),
+        }));
+    }
+  }
+
   const leading = view?.youLead ? party!.id : null;
   const asks = await prisma.partyAsk.findMany({
     where: {
@@ -220,6 +260,8 @@ export async function partyStateFor(discordId: string, now = new Date()): Promis
       expiresAt: iso(a.expiresAt),
     })),
     beatMs: PARTY_BEAT_MS,
+    events,
+    eventsTop,
   };
 }
 
@@ -444,10 +486,77 @@ export async function answerAsk(me: Me, id: string, yes: boolean, now = new Date
  * shares with their party (a beat without vitals empties them). Raw SQL: no
  * live notice. Answers the state, so members see each other on their own beat.
  */
-export async function partyBeat(me: Me, body: { away: boolean; vitals: PartyVitals | null }, now = new Date()) {
+export async function partyBeat(
+  me: Me,
+  body: { away: boolean; vitals: PartyVitals | null; since: number | null },
+  now = new Date(),
+) {
   limit('beat', me.discordId, now);
   const json = body.vitals ? JSON.stringify(body.vitals) : null;
   await prisma.$executeRaw`UPDATE "PartyMember" SET "lastSeen" = ${now}, "away" = ${body.away},
     "vitals" = ${json}::jsonb, "vitalsAt" = ${body.vitals ? now : null} WHERE "discordId" = ${me.discordId}`;
-  return partyStateFor(me.discordId, now);
+  return partyStateFor(me.discordId, now, body.since);
+}
+
+// ── Crew calls, emotes, callouts ──────────────────────────────────────────────
+
+async function sendEvent(
+  me: Me,
+  data: { kind: PartyEventKind; what: string; toId?: string | null; toSquad?: string | null },
+  check: (party: { leaderId: string }, mine: { squad: string; squadLead: boolean }) => void,
+  now: Date,
+): Promise<DesktopPartyCallDto> {
+  const mine = await prisma.partyMember.findUnique({
+    where: { discordId: me.discordId },
+    include: { party: { include: { members: true } } },
+  });
+  if (!mine) throw new PartyError(400, 'Calls go to your party: make or join one first.', 'bad_request');
+  check(mine.party, mine);
+  if (data.toId && !mine.party.members.some((m) => m.discordId === data.toId && m.discordId !== me.discordId))
+    throw new PartyError(404, NOT_IN_PARTY, 'gone');
+  // Only calls that would be sent count against the limits.
+  limit('call', me.discordId, now);
+  limit('calls', me.discordId, now);
+  const e = await prisma.partyEvent.create({
+    data: {
+      partyId: mine.partyId,
+      kind: data.kind,
+      what: data.what,
+      fromId: me.discordId,
+      fromName: me.username,
+      toId: data.toId ?? null,
+      toSquad: data.toSquad ?? null,
+      at: now,
+    },
+  });
+  // Old calls go now and then, without a live notice (raw SQL).
+  if (Math.random() < 0.05)
+    await prisma.$executeRaw`DELETE FROM "PartyEvent" WHERE "at" < ${new Date(now.getTime() - PARTY_EVENT_KEEP_MS)}`;
+  const heard = mine.party.members.filter(
+    (m) => m.discordId !== me.discordId && partyMemberState(m, now) !== 'gone' && partyEventReaches(e, m),
+  ).length;
+  return { id: e.id, heard };
+}
+
+/** A crew call to the party, or an emote to the party or to one member. */
+export function partyCall(me: Me, kind: 'call' | 'emote', what: string, toId: string | null, now = new Date()) {
+  if (toId && kind !== 'emote') throw new PartyError(400, 'Only an emote goes to one member.', 'bad_request');
+  if (toId === me.discordId) throw new PartyError(400, 'Pick someone else in your party.', 'bad_request');
+  return sendEvent(me, { kind, what, toId }, () => undefined, now);
+}
+
+/** A callout: the leader to everyone or one squad; a squad lead to their own squad only. */
+export function partyCallout(me: Me, what: string, toSquad: string, now = new Date()) {
+  return sendEvent(
+    me,
+    { kind: 'callout', what, toSquad },
+    (party, mine) => {
+      if (party.leaderId === me.discordId) return;
+      if (!mine.squadLead || !mine.squad)
+        throw new PartyError(403, 'Only the party leader and squad leads send callouts.');
+      if (toSquad !== mine.squad)
+        throw new PartyError(403, `A squad lead sends callouts to their own squad only (squad ${mine.squad}).`);
+    },
+    now,
+  );
 }
