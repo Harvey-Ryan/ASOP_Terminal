@@ -252,6 +252,73 @@ describe('who sees which events (the website rule, plus your own sign-ups)', () 
     expect(Math.abs(new Date(tab.serverNow).getTime() - Date.now())).toBeLessThan(5_000);
   });
 
+  it('a shared event lists every server you see it in, so the app shows it under each', async () => {
+    const H = await createGuild({ name: 'Host' });
+    const A = await createGuild({ name: 'Ally' });
+    const B = await createGuild({ name: 'Second ally' });
+    const N = await createGuild({ name: 'Ally you cannot view' });
+    await createGuildSettings(H.id, { viewerRoles: '["h-view"]' });
+    await createGuildSettings(A.id, { viewerRoles: '["a-view"]' });
+    await createGuildSettings(B.id, { viewerRoles: '["b-view"]' });
+    await createGuildSettings(N.id, { viewerRoles: '["n-view"]' });
+    const ev = await createEvent(H.guildId, 'host', {
+      startTime: new Date(Date.now() + 3 * 60 * MIN),
+      roles: '[{"id":"p","name":"Pilot","count":4}]',
+    });
+    for (const g of [A, B, N])
+      await prisma.eventGuildShare.create({
+        data: { eventId: ev.id, guildId: g.id, sourceType: 'DIRECT', status: 'ACCEPTED' },
+      });
+    const own = await createEvent(H.guildId, 'host', { startTime: new Date(Date.now() + 4 * 60 * MIN) });
+    const me = await person('Me');
+    const allyOnly = await person('Ally only');
+    fakeDiscord({
+      [H.guildId]: { members: { [me.id]: ['h-view'] } },
+      [A.guildId]: { members: { [me.id]: ['a-view'], [allyOnly.id]: ['a-view'] } },
+      [B.guildId]: { members: { [me.id]: ['b-view'] } },
+      [N.guildId]: { members: { [me.id]: [] } },
+    });
+
+    // In the host and two allies: seen through the host, listed under all three (not the one they can't view).
+    const token = await linkDevice(me);
+    const tab = await listFor(token);
+    const row = tab.events.find((e) => e.id === ev.id)!;
+    expect(row.guildId).toBe(H.guildId);
+    expect(row.guildIds[0]).toBe(H.guildId);
+    expect(new Set(row.guildIds)).toEqual(new Set([H.guildId, A.guildId, B.guildId]));
+    expect(row.canChange).toBe(true);
+    // Not shared: only the host.
+    expect(tab.events.find((e) => e.id === own.id)!.guildIds).toEqual([H.guildId]);
+
+    // The website shows it on each of those servers' pages too.
+    for (const g of [H, A, B]) {
+      const web = await me.agent.get(`/api/guilds/${g.guildId}/events`).expect(200);
+      expect(
+        (web.body.data as { id: string }[]).map((e) => e.id),
+        g.name,
+      ).toContain(ev.id);
+    }
+
+    // Signing up through an ally server they also see it in works, and is recorded from there.
+    await request(app)
+      .put(`/api/desktop/guilds/${A.guildId}/events/${ev.id}/rsvp`)
+      .set(auth(token))
+      .send({ role: 'p' })
+      .expect(200);
+    const rsvp = await prisma.eventRsvp.findFirst({ where: { eventId: ev.id, userId: me.id } });
+    expect(rsvp).toMatchObject({ role: 'p', guildId: A.guildId });
+    // ...but not through the server whose events they can't see.
+    await request(app)
+      .delete(`/api/desktop/guilds/${N.guildId}/events/${ev.id}/rsvp`)
+      .set(auth(token))
+      .expect((r) => expect(r.status).toBeGreaterThanOrEqual(400));
+
+    // Only in the ally: seen through the ally, and only that.
+    const allyRow = (await listFor(await linkDevice(allyOnly))).events.find((e) => e.id === ev.id)!;
+    expect(allyRow.guildId).toBe(A.guildId);
+    expect(allyRow.guildIds).toEqual([A.guildId]);
+  });
+
   it("Discord can't list your servers: your own sign-ups still show, and it says so", async () => {
     const H = await createGuild();
     await createGuildSettings(H.id, { viewerRoles: '["h-view"]' });
