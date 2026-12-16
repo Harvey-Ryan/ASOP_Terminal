@@ -461,6 +461,12 @@ export interface DesktopEventDto {
   hostTag: string;
   /** The server it's seen in: the one sign-ups from the overlay go through */
   guildId: string;
+  /**
+   * Every one of the reader's servers the event shows in on the website (the host if they can
+   * see its events, and the accepted allies they can), `guildId` first. Sign-ups may go through
+   * any of them. Added after v1.79.0: older apps read only `guildId`.
+   */
+  guildIds: string[];
   startTime: string;
   endTime: string | null;
   phase: EventPhase;

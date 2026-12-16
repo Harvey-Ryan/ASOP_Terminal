@@ -115,6 +115,11 @@ export async function desktopEventsFor(req: Request, days: number, now = new Dat
       : rsvp?.guildId && shared.includes(rsvp.guildId)
         ? rsvp.guildId
         : (shared[0] ?? rsvp?.guildId ?? e.guildId);
+    // Every one of the person's servers it shows in on the website (the host's and its
+    // accepted allies'), seen-in first, so an app filtering by server finds it in each.
+    const guildIds = [seenIn, ...[e.guildId, ...shared].filter((g) => g !== seenIn && viewable.has(g))].filter(
+      (g, i, all) => all.indexOf(g) === i,
+    );
     const open = phase !== 'ended' && phase !== 'cancelled' && !['ENDED', 'COMPLETED', 'CANCELLED'].includes(e.status);
     const threadId =
       seenIn === e.guildId ? e.threadId : e.allianceGuilds.find((a) => a.discordGuildId === seenIn)?.threadId;
@@ -131,6 +136,7 @@ export async function desktopEventsFor(req: Request, days: number, now = new Dat
       hostName: host?.name ?? 'Unknown server',
       hostTag: serverLabel(host?.settings?.allianceTag, host?.name),
       guildId: seenIn,
+      guildIds,
       startTime: e.startTime.toISOString(),
       endTime: e.endTime?.toISOString() ?? null,
       phase,

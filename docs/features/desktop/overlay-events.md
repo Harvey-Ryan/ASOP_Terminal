@@ -17,6 +17,13 @@
   Discord's server list couldn't be read (own sign-ups only then). Signed-up
   events come first, then by start, at most `DESKTOP_EVENTS_MAX`
   (`sortOverlayEvents`, the rest counted in `more`).
+- Each row has `guildId` (the server it's seen through: the host when the
+  person can see the host's events) and `guildIds` (v1.79.x): every one of
+  the person's servers it shows in on the website, the host and each
+  accepted ally they can view, `guildId` first. An app showing one server
+  at a time filters on `guildIds`, so an ally's event shared into that
+  server shows there even for someone also in the host, and signs up
+  through that server.
 - Sign-ups: `PUT`/`DELETE /api/desktop/guilds/:guildId/events/:eventId/rsvp`
   and `/waitlist` run the website's own handlers (`putRsvp`, `deleteRsvp`,
   `putWaitlist`, `deleteWaitlist`, exported from `routes/events.ts`) behind
