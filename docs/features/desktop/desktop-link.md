@@ -39,6 +39,15 @@
   left out. Always say it is self-reported. Blueprints attach to events and
   loot only by joining on the Discord id when read; the app never writes
   events, sign-ups or loot.
+- The app's server list, `GET /api/desktop/guilds` (scope `blueprints:read`):
+  each of the person's ASOP servers with `canViewBlueprints`, `sharing` and
+  `nickname`, their name there (server nickname, else Discord global name).
+  `nickname` comes only from the cached member lookup (`peekGuildMember` in
+  `lib/discordRest.ts`), so the list never waits on Discord: when nothing is
+  cached it is null and one lookup is started in the background
+  (`getGuildMember`, `maxWaitMs: 0`, at most one per person per server per
+  minute), so the next request has it. Optional in the contract; older apps
+  ignore it.
 - Overlay alerts (`lib/overlayAlerts.ts`) are worked out when asked, never
   queued: `event.starting` (yes sign-ups, 15 min before to 5 after),
   `trade.request` (24 h), `loot.open` (2 h). Ids are `kind:entity:version`;
