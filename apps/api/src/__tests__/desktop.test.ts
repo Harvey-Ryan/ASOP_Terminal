@@ -53,8 +53,16 @@ async function linkDevice(p: Awaited<ReturnType<typeof person>>, label = 'Gaming
 
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-/** Fake Discord: who is in which server with which roles. */
-function fakeDiscord(servers: Record<string, { members: Record<string, string[]> }>, opts: { busy?: boolean } = {}) {
+/** Fake Discord: who is in which server with which roles (and, optionally, their nickname and global name). */
+function fakeDiscord(
+  servers: Record<string, { members: Record<string, string[]> }>,
+  opts: {
+    busy?: boolean;
+    profiles?: Record<string, { nick?: string | null; global_name?: string | null }>;
+    /** Holds single-member lookups until resolved, to prove a route doesn't wait for them. */
+    memberGate?: Promise<void>;
+  } = {},
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -73,8 +81,16 @@ function fakeDiscord(servers: Record<string, { members: Record<string, string[]>
       if (opts.busy) return new Response('{}', { status: 500 });
       const one = /\/guilds\/([^/]+)\/members\/([^/?]+)$/.exec(u);
       if (one) {
+        if (opts.memberGate) await opts.memberGate;
         const roles = servers[one[1]!]?.members[one[2]!];
-        return roles ? json({ user: { id: one[2], username: 'x' }, roles }) : new Response('{}', { status: 404 });
+        const p = opts.profiles?.[one[2]!];
+        return roles
+          ? json({
+              user: { id: one[2], username: 'x', global_name: p?.global_name ?? null },
+              nick: p?.nick ?? null,
+              roles,
+            })
+          : new Response('{}', { status: 404 });
       }
       const list = /\/guilds\/([^/]+)\/members\?/.exec(u);
       if (list)
@@ -388,7 +404,54 @@ describe("a server's blueprint owners (restricted roles)", () => {
     expect(r.body.data.owners.map((o: { discordId: string }) => o.discordId)).toEqual([s.owner.id]);
     expect(r.body.data.selfReported).toBe(true);
     const g = (await request(app).get('/api/desktop/guilds').set(auth(s.tokens.viewer)).expect(200)).body.data;
-    expect(g).toEqual([{ guildId: s.guild.guildId, name: 'Test Guild', canViewBlueprints: true, sharing: true }]);
+    expect(g).toEqual([
+      { guildId: s.guild.guildId, name: 'Test Guild', canViewBlueprints: true, sharing: true, nickname: null },
+    ]);
+  });
+
+  const guildsOf = async (token: string) =>
+    (await request(app).get('/api/desktop/guilds').set(auth(token)).expect(200)).body.data as {
+      guildId: string;
+      nickname?: string | null;
+    }[];
+
+  it("the server list gives the person's server nickname", async () => {
+    const s = await setup();
+    fakeDiscord(s.servers, { profiles: { [s.viewer.id]: { nick: 'Ace of Spades', global_name: 'Global Ace' } } });
+    expect(await guildsOf(s.tokens.viewer)).toEqual([expect.objectContaining({ nickname: 'Ace of Spades' })]);
+  });
+
+  it('without a server nickname, the server list falls back to the Discord global name', async () => {
+    const s = await setup();
+    fakeDiscord(s.servers, { profiles: { [s.viewer.id]: { nick: null, global_name: 'Global Ace' } } });
+    expect(await guildsOf(s.tokens.viewer)).toEqual([expect.objectContaining({ nickname: 'Global Ace' })]);
+  });
+
+  it("an uncached nickname is null, the list doesn't wait for Discord, and the next request has it", async () => {
+    // No viewer or creator roles set: the permission check never looks the member up,
+    // so nothing is cached when the list is built.
+    const guild = await createGuild();
+    await createGuildSettings(guild.id);
+    const p = await person('Fresh');
+    const token = await linkDevice(p);
+    let release!: () => void;
+    const memberGate = new Promise<void>((r) => (release = r));
+    fakeDiscord(
+      { [guild.guildId]: { members: { [p.id]: [] } } },
+      { profiles: { [p.id]: { nick: 'Night Owl' } }, memberGate },
+    );
+    // Discord's member lookup is held open: the answer comes back anyway, with null.
+    const first = await guildsOf(token);
+    expect(first).toEqual([expect.objectContaining({ guildId: guild.guildId, nickname: null })]);
+    const memberCalls = () =>
+      vi.mocked(globalThis.fetch).mock.calls.filter(([u]) => /\/guilds\/[^/]+\/members\/[^/?]+$/.test(String(u)))
+        .length;
+    await vi.waitFor(() => expect(memberCalls()).toBe(1)); // the background warm-up, one call
+    release();
+    await vi.waitFor(async () =>
+      expect(await guildsOf(token)).toEqual([expect.objectContaining({ nickname: 'Night Owl' })]),
+    );
+    expect(memberCalls()).toBe(1); // served from the cache, no second Discord call
   });
 
   it('a member without a viewer role, or someone not in the server, is refused', async () => {

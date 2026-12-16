@@ -15,7 +15,7 @@ import { requireDesktopToken } from '../../lib/desktopAuth.js';
 import { hiddenBlueprintGuilds, syncOwnedBlueprints } from '../../lib/ownedBlueprints.js';
 import { assertEventViewer } from '../../lib/assertEventViewer.js';
 import { assertModuleEnabled } from '../../lib/assertModuleEnabled.js';
-import { getGuildMemberList } from '../../lib/discordRest.js';
+import { getGuildMember, getGuildMemberList, peekGuildMember } from '../../lib/discordRest.js';
 import { getUserGuilds } from '../../lib/userGuilds.js';
 
 export const desktopBlueprintsRouter = Router();
@@ -94,7 +94,26 @@ async function canSeeServerBlueprints(
   return { ok: true };
 }
 
+/**
+ * The person's name in a server (server nickname, else Discord global name), from
+ * the cached member lookup only, so the list never waits on Discord. Null when
+ * nothing is cached yet: the cache is then filled in the background (rate-limit
+ * aware, never waits), so a later request has it.
+ */
+function cachedNickname(guildId: string, discordId: string): string | null {
+  const m = peekGuildMember(guildId, discordId);
+  if (m === undefined) {
+    if (process.env['DISCORD_TOKEN'])
+      void getGuildMember(guildId, discordId, { maxWaitMs: 0 }).catch((err) =>
+        console.warn('[GET desktop/guilds] nickname lookup failed:', err),
+      );
+    return null;
+  }
+  return m.status === 'member' ? (m.member.nick ?? m.member.user.global_name ?? null) : null;
+}
+
 // ── GET /api/desktop/guilds ── the person's ASOP servers, and what they can see ─
+// `nickname`: the person's name in that server (see cachedNickname).
 
 desktopBlueprintsRouter.get('/guilds', requireDesktopToken('blueprints:read'), async (req: Request, res: Response) => {
   let mine: { id: string; name: string }[];
@@ -107,11 +126,18 @@ desktopBlueprintsRouter.get('/guilds', requireDesktopToken('blueprints:read'), a
     where: { guildId: { in: mine.map((g) => g.id) } },
     select: { guildId: true, name: true },
   });
-  const hidden = new Set(await hiddenBlueprintGuilds(req.desktop!.discordId));
+  const discordId = req.desktop!.discordId;
+  const hidden = new Set(await hiddenBlueprintGuilds(discordId));
   const out = [];
   for (const g of known) {
     const can = await canSeeServerBlueprints(req, g.guildId);
-    out.push({ guildId: g.guildId, name: g.name, canViewBlueprints: 'ok' in can, sharing: !hidden.has(g.guildId) });
+    out.push({
+      guildId: g.guildId,
+      name: g.name,
+      canViewBlueprints: 'ok' in can,
+      sharing: !hidden.has(g.guildId),
+      nickname: cachedNickname(g.guildId, discordId),
+    });
   }
   res.json({ success: true, data: out } satisfies ApiResponse);
 });
