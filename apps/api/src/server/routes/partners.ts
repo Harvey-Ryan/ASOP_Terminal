@@ -16,6 +16,13 @@ import {
   parsePartnerScopes,
   partnerApiOn,
   type ApiResponse,
+  type EventPartnerStateDto,
+  type HostProposalDto,
+  type PartnerAdminDto,
+  type PartnerCallDto,
+  type PartnerKeyAdminDto,
+  type PartnerProposalDto,
+  type PartnerWebhookAdminDto,
 } from '@dem/shared';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { prisma } from '../../lib/prisma.js';
@@ -73,7 +80,7 @@ async function partnerIn(req: Request, res: Response) {
   return p;
 }
 
-const keyDto = (k: Prisma.PartnerKeyGetPayload<object>) => ({
+const keyDto = (k: Prisma.PartnerKeyGetPayload<object>): PartnerKeyAdminDto => ({
   id: k.id,
   label: k.label,
   prefix: k.prefix,
@@ -84,7 +91,7 @@ const keyDto = (k: Prisma.PartnerKeyGetPayload<object>) => ({
   createdAt: k.createdAt.toISOString(),
 });
 
-const webhookDto = (w: Prisma.PartnerWebhookGetPayload<object> | null) =>
+const webhookDto = (w: Prisma.PartnerWebhookGetPayload<object> | null): PartnerWebhookAdminDto | null =>
   w && {
     url: w.url,
     active: w.active,
@@ -99,7 +106,7 @@ const PARTNER_INCLUDE = {
   webhook: true,
 } satisfies Prisma.PartnerInclude;
 
-function partnerDto(p: Prisma.PartnerGetPayload<{ include: typeof PARTNER_INCLUDE }>) {
+function partnerDto(p: Prisma.PartnerGetPayload<{ include: typeof PARTNER_INCLUDE }>): PartnerAdminDto {
   return {
     id: p.id,
     name: p.name,
@@ -312,7 +319,7 @@ partnersRouter.get('/:guildId/partners/:partnerId/calls', ...gate('manager'), as
   res.json({
     success: true,
     data: {
-      calls: rows.map((c) => ({
+      calls: rows.map((c): PartnerCallDto => ({
         at: c.createdAt.toISOString(),
         key: keys.get(c.keyId) ?? null,
         method: c.method,
@@ -345,7 +352,7 @@ partnersRouter.get('/:guildId/events/:eventId/partners', ...gate('creator'), asy
   res.json({
     success: true,
     data: {
-      partners: partners.map((p) => ({
+      partners: partners.map((p): EventPartnerStateDto => ({
         partnerId: p.id,
         name: p.name,
         tag: p.tag,
@@ -376,6 +383,15 @@ partnersRouter.delete('/:guildId/events/:eventId/partners/:partnerId', ...gate('
 
 // ── Proposals ────────────────────────────────────────────────────────────────
 
+/** An answered proposal as the queue shows it, with who sent it. */
+async function withPartner(p: PartnerProposalDto): Promise<HostProposalDto> {
+  const row = await prisma.partnerProposal.findUniqueOrThrow({
+    where: { id: p.id },
+    select: { partner: { select: { id: true, name: true, tag: true } } },
+  });
+  return { ...p, partner: row.partner };
+}
+
 partnersRouter.get('/:guildId/partner-proposals', ...gate('creator'), async (req, res) => {
   const status = req.query['status'];
   const map = { pending: 'PENDING', approved: 'APPROVED', rejected: 'REJECTED' } as const;
@@ -392,7 +408,7 @@ partnersRouter.get('/:guildId/partner-proposals', ...gate('creator'), async (req
   });
   res.json({
     success: true,
-    data: { proposals: rows.map((r) => ({ ...toProposalDto(r), partner: r.partner })) },
+    data: { proposals: rows.map((r): HostProposalDto => ({ ...toProposalDto(r), partner: r.partner })) },
   });
 });
 
@@ -422,7 +438,7 @@ partnersRouter.post('/:guildId/partner-proposals/:proposalId/approve', ...gate('
   } else changes = { approve: true };
   const r = await reviewProposal(param(req, 'guildId'), param(req, 'proposalId'), await me(req), changes);
   if (!r.ok) return deny(res, r.status, r.error);
-  res.json({ success: true, data: r.proposal });
+  res.json({ success: true, data: await withPartner(r.proposal) });
 });
 
 partnersRouter.post('/:guildId/partner-proposals/:proposalId/reject', ...gate('creator'), async (req, res) => {
@@ -434,5 +450,5 @@ partnersRouter.post('/:guildId/partner-proposals/:proposalId/reject', ...gate('c
     reason: typeof reason === 'string' && reason.trim() ? reason.trim() : null,
   });
   if (!r.ok) return deny(res, r.status, r.error);
-  res.json({ success: true, data: r.proposal });
+  res.json({ success: true, data: await withPartner(r.proposal) });
 });

@@ -152,6 +152,66 @@ export interface PartnerMeDto {
   webhook: { url: string; active: boolean } | null;
 }
 
+// ── The host's side (website routes under /api/guilds/:guildId/partners…) ───
+
+export interface PartnerKeyAdminDto {
+  id: string;
+  label: string;
+  /** The first characters after asop_pk_, to tell keys apart; the key itself is shown only when made. */
+  prefix: string;
+  scopes: PartnerScope[];
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface PartnerWebhookAdminDto {
+  url: string;
+  active: boolean;
+  failures: number;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  disabledAt: string | null;
+}
+
+export interface PartnerAdminDto {
+  id: string;
+  name: string;
+  tag: string;
+  discordGuildId: string | null;
+  shareMode: 'auto' | 'pick';
+  status: 'active' | 'suspended';
+  createdAt: string;
+  keys: PartnerKeyAdminDto[];
+  webhook: PartnerWebhookAdminDto | null;
+}
+
+export interface PartnerCallDto {
+  at: string;
+  key: string | null;
+  method: string;
+  path: string;
+  status: number;
+  ms: number;
+}
+
+/** One partner of the server and whether it sees one event (the event page's Partners row). */
+export interface EventPartnerStateDto {
+  partnerId: string;
+  name: string;
+  tag: string;
+  shareMode: 'auto' | 'pick';
+  status: 'active' | 'suspended';
+  shared: boolean;
+  signups: number;
+}
+
+/** A proposal in the host's queue, with who sent it. */
+export interface HostProposalDto extends PartnerProposalDto {
+  partner: { id: string; name: string; tag: string };
+}
+
 /** Error codes the Partner API answers with (`code` beside `error`). */
 export const PARTNER_ERROR_CODES = [
   'not_enabled',

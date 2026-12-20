@@ -106,6 +106,18 @@ describe('switch and keys', () => {
     }
   });
 
+  it('my-permissions says whether the Partners page is offered', async () => {
+    const s = await setup();
+    const perms = () => s.agent.get(`${s.base}/my-permissions`).expect(200);
+    expect((await perms()).body.data.partnersAvailable).toBe(true);
+    process.env['PARTNER_API_ENABLED'] = 'off';
+    try {
+      expect((await perms()).body.data.partnersAvailable).toBe(false);
+    } finally {
+      process.env['PARTNER_API_ENABLED'] = 'on';
+    }
+  });
+
   it('refuses no key, a wrong key, a revoked or expired key and a suspended partner, all alike', async () => {
     const s = await setup();
     const unauthorized = {

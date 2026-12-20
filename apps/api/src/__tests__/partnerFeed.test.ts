@@ -394,6 +394,7 @@ describe('proposals', () => {
       status: 'approved',
       eventId: expect.any(String),
       reviewedAt: expect.any(String),
+      partner: { id: s.partnerId, name: 'Toad Corp', tag: 'TOAD' },
     });
     const event = await prisma.event.findUniqueOrThrow({ where: { id: ok.body.data.eventId } });
     expect(event).toMatchObject({
@@ -439,7 +440,12 @@ describe('proposals', () => {
       .post(`${s.base}/partner-proposals/${p.id}/reject`)
       .send({ reason: 'Clashes with our op' })
       .expect(200);
-    expect(r.body.data).toMatchObject({ status: 'rejected', reason: 'Clashes with our op', eventId: null });
+    expect(r.body.data).toMatchObject({
+      status: 'rejected',
+      reason: 'Clashes with our op',
+      eventId: null,
+      partner: { id: s.partnerId, tag: 'TOAD' },
+    });
     expect((await s.call('get', `/proposals/${p.id}`).expect(200)).body.data.status).toBe('rejected');
 
     await prisma.partnerProposal.createMany({
