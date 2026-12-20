@@ -117,10 +117,17 @@ test('event, sign-up and waitlist writes tell the desktop stream about the host 
   await mw({ model: 'Event', action: 'update', args: {} }, async () => ({ id: 'e1', guildId: 'g5' }));
   await mw({ model: 'EventRsvp', action: 'upsert', args: {} }, async () => ({ id: 'r1', eventId: 'e1' }));
   await mw({ model: 'EventWaitlist', action: 'create', args: {} }, async () => ({ id: 1, eventId: 'e1' }));
+  // Partner API (v1.80.0): the event and its roster, by event id, for the partners' change feed.
   assert.deepEqual(
     sent.map((s) => s.topics),
-    [['events-guild:g5'], ['events-guild:g5'], ['events-guild:g5']],
+    [
+      ['events-guild:g5', 'pe:e1'],
+      ['events-guild:g5', 'pr:e1'],
+      ['events-guild:g5', 'pr:e1'],
+    ],
   );
-  // Browsers can't ask for it; only the desktop stream subscribes.
+  // Browsers can't ask for them; only the desktop stream and the API's partner feed listen.
   assert.equal(isLiveTopic('events-guild:g5'), false);
+  assert.equal(isLiveTopic('pe:e1'), false);
+  assert.equal(isLiveTopic('pr:e1'), false);
 });

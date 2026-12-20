@@ -366,6 +366,24 @@ export async function exportMyData(userId: string) {
       })
     : [];
 
+  // Partner API (v1.80.0): what they did as a host server's admin or event creator.
+  // Sign-ups made through a partner are in events (partnerId on each).
+  const [partnersAdded, partnerKeysMade, partnerSharesChanged, partnerProposalsAnswered] = await Promise.all([
+    prisma.partner.findMany({ where: { createdById: d }, select: { name: true, tag: true, createdAt: true } }),
+    prisma.partnerKey.findMany({
+      where: { createdById: d },
+      select: { label: true, prefix: true, createdAt: true, revokedAt: true, partner: { select: { tag: true } } },
+    }),
+    prisma.partnerEventShare.findMany({
+      where: { changedById: d },
+      select: { eventId: true, status: true, updatedAt: true, partner: { select: { tag: true } } },
+    }),
+    prisma.partnerProposal.findMany({
+      where: { reviewedById: d },
+      select: { name: true, status: true, reviewedAt: true, partner: { select: { tag: true } } },
+    }),
+  ]);
+
   return {
     about:
       'Everything ASOP Terminal holds about you, across every server. Things already posted in Discord, and activity counted by RoleCall, are not included.',
@@ -458,6 +476,14 @@ export async function exportMyData(userId: string) {
       updatedAt: b.updatedAt,
     })),
     problemsLogged: { errors, websiteRequestsLogged: requests },
+    partnerApi: {
+      about:
+        'Partner API changes you made for a server: partners added, their keys (never the key itself), events shared or taken back, proposals answered.',
+      partnersAdded,
+      keysMade: partnerKeysMade,
+      eventSharesChanged: partnerSharesChanged,
+      proposalsAnswered: partnerProposalsAnswered,
+    },
     desktopApps: {
       about: 'Desktop apps signed in to ASOP as you (their sign-in keys are never shown), and what they sent.',
       devices: desktopDevices,
@@ -603,6 +629,13 @@ export async function deleteMyData(userId: string): Promise<DeleteResult> {
       await tx.overlayAlertAck.deleteMany({ where: { discordId: d } });
       await tx.desktopPresence.deleteMany({ where: { discordId: d } });
       await tx.desktopActionLog.deleteMany({ where: { discordId: d } });
+      // Partner API (v1.80.0): who added partners, made keys, shared events or answered proposals
+      // becomes the pseudonym; stored answers to partner sign-ups for them go.
+      await tx.partner.updateMany({ where: { createdById: d }, data: { createdById: ghost } });
+      await tx.partnerKey.updateMany({ where: { createdById: d }, data: { createdById: ghost } });
+      await tx.partnerEventShare.updateMany({ where: { changedById: d }, data: { changedById: ghost } });
+      await tx.partnerProposal.updateMany({ where: { reviewedById: d }, data: { reviewedById: ghost } });
+      await tx.partnerIdempotency.deleteMany({ where: { discordId: d } });
       // Help calls (v1.74.0): their calls (with who answered them) and their "on my way"s.
       await tx.helpCall.deleteMany({ where: { discordId: d } });
       await tx.helpOnIt.deleteMany({ where: { discordId: d } });

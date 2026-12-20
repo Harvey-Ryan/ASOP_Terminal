@@ -17,6 +17,8 @@ interface Subscriber {
 }
 
 const subscribers = new Set<Subscriber>();
+/** In-process listeners (the Partner API's change feed, v1.80.0): every topic, kept when the connection drops. */
+const internal = new Set<(topics: string[]) => void>();
 let client: pg.Client | null = null;
 let connected = false;
 let connecting: Promise<void> | null = null;
@@ -24,6 +26,13 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 function dispatch(topics: string[]): void {
   if (!topics.length) return;
+  for (const fn of internal) {
+    try {
+      fn(topics);
+    } catch (err) {
+      console.warn('[live] internal listener failed:', err);
+    }
+  }
   for (const sub of subscribers) {
     const hits = topics.filter((t) => sub.topics.has(t));
     if (hits.length) sub.send(hits);
@@ -69,6 +78,12 @@ export async function ensureListening(): Promise<boolean> {
         console.warn('[live] listener could not connect:', err);
         c.removeAllListeners();
         c.end().catch(() => null);
+        // In-process listeners need it even with no browser stream open: try again.
+        if (internal.size && !retryTimer)
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            void ensureListening();
+          }, 5_000);
       }
     })().finally(() => {
       connecting = null;
@@ -84,5 +99,17 @@ export function subscribe(topics: Iterable<string>, send: (topics: string[]) => 
   subscribers.add(sub);
   return () => {
     subscribers.delete(sub);
+  };
+}
+
+/**
+ * Hears every notice in this process until the returned function is called,
+ * and keeps the listener connected (reconnecting after a drop) meanwhile.
+ */
+export function listenToAllTopics(fn: (topics: string[]) => void): () => void {
+  internal.add(fn);
+  void ensureListening();
+  return () => {
+    internal.delete(fn);
   };
 }

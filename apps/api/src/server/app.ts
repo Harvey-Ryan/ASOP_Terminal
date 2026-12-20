@@ -50,6 +50,8 @@ import { assistantRouter } from './routes/assistant.js';
 import { desktopRouter } from './routes/desktop.js';
 import { desktopLinkRouter } from './routes/desktopLink.js';
 import { glanceRouter } from './routes/desktopTabs.js';
+import { partnerApiRouter, partnerBodyErrors } from './routes/partnerApi.js';
+import { partnersRouter } from './routes/partners.js';
 import { logRequest, normalizePath, deriveModule, extractGuildId, requestLoggingOn } from '../lib/requestLogger.js';
 import type { ApiResponse } from '@dem/shared';
 import { discordBusyAsServiceUnavailable } from '../lib/memberRoles.js';
@@ -141,6 +143,11 @@ export function createServer(): express.Express {
   // Token sign-in, before the cookie session so desktop requests never get a
   // cookie; the router answers everything under /api/desktop itself.
   app.use('/api/desktop', desktopRouter);
+
+  // ── Partner API (v1.80.0) ──────────────────────────────────────────────────
+  // Other orgs' tools, with a partner key; also before the session, so a key
+  // works only here and a cookie never does. Its own per-key rate limits.
+  app.use('/api/v1/partner', partnerBodyErrors, partnerApiRouter);
 
   // ── Session ────────────────────────────────────────────────────────────────
 
@@ -350,6 +357,7 @@ export function createServer(): express.Express {
   app.use('/api/guilds', membersRouter);
   app.use('/api/guilds', jobsRouter);
   app.use('/api/guilds', assistantRouter);
+  app.use('/api/guilds', partnersRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api', clientErrorsRouter);
   app.use('/api', liveRouter);
