@@ -1,0 +1,1418 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ASOP Partner API (/api/v1/partner)",
+    "version": "1.0.0",
+    "description": "For other orgs' own tools: read the events a host server shares with you and their rosters, sign your own members up or out, propose events, and follow changes (poll /changes, or receive webhooks).\n\nAuth: Authorization: Bearer asop_pk_\u2026 (a key from the host server's admins). A missing, wrong, revoked or expired key, or a suspended partner, answers 401 code unauthorized; a key without the scope listed, 403 forbidden_scope. The whole API answers 404 not_enabled when ASOP has it switched off.\n\nLimits per key per minute: 120 reads (GET) and 30 writes; over that, 429 rate_limited with Retry-After. RateLimit-Limit / -Remaining / -Reset headers come with every answer.\n\nErrors are always { success: false, error, code }. Within v1 answers only gain fields; anything else is a v2.\n\nWebhooks (optional, set up by the host's admins): POST with JSON { deliveryId, changes: Change[] } and headers ASOP-Delivery-Id and ASOP-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, \"<t>.<raw body>\")>. Check the signature, refuse a t more than 300 s old, de-duplicate on deliveryId, answer 2xx. Failures are retried after 1 min, 5 min, 30 min, 2 h, 6 h and 24 h, then the webhook is switched off (/changes still works)."
+  },
+  "servers": [
+    {
+      "url": "/api"
+    }
+  ],
+  "security": [
+    {
+      "partnerKey": []
+    }
+  ],
+  "paths": {
+    "/v1/partner/openapi.json": {
+      "get": {
+        "operationId": "contract",
+        "summary": "This contract",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "This file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["openapi", "paths"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/partner/me": {
+      "get": {
+        "operationId": "me",
+        "summary": "Who this key is for: the partner, the host server, the key, the limits",
+        "security": [
+          {
+            "partnerKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Me"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/partner/events": {
+      "get": {
+        "operationId": "listEvents",
+        "summary": "The host's events this partner sees, by start time",
+        "description": "AUTO partners see every event of the host except ones taken back; PICK partners see the events shared with them. Without from or updated_since, events from 24 h ago on.",
+        "security": [
+          {
+            "partnerKey": ["events:read"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Start time from (ISO)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Start time up to (ISO)."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": ["scheduled", "live", "ended", "cancelled"]
+            },
+            "description": "Only events in this status."
+          },
+          {
+            "name": "updated_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only events whose details, roster or sharing changed since (deletions show in /changes)."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "description": "Page size."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "nextCursor from the previous page."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ETag from an earlier answer: 304 when nothing changed."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["events", "nextCursor"],
+                      "properties": {
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Event"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (the If-None-Match ETag still holds)."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/partner/events/{eventId}": {
+      "get": {
+        "operationId": "getEvent",
+        "summary": "One shared event",
+        "security": [
+          {
+            "partnerKey": ["events:read"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ETag from an earlier answer: 304 when nothing changed."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Event"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (the If-None-Match ETag still holds)."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/partner/events/{eventId}/roster": {
+      "get": {
+        "operationId": "getRoster",
+        "summary": "Everyone signed up: name, role, status, org; Discord ids for this partner's own members only",
+        "security": [
+          {
+            "partnerKey": ["roster:read"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ETag from an earlier answer: 304 when nothing changed."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["eventId", "entries"],
+                      "properties": {
+                        "eventId": {
+                          "type": "string"
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/RosterEntry"
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (the If-None-Match ETag still holds)."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/partner/events/{eventId}/signups/{discordId}": {
+      "put": {
+        "operationId": "putSignup",
+        "summary": "Sign one of the partner's members up, or change their sign-up",
+        "description": "Same rules as ASOP's own buttons: role limits, roles kept for one server, maybes take no slot, a full role puts them in line. Someone already signed up from anywhere else is refused (409 already_signed_up).",
+        "security": [
+          {
+            "partnerKey": ["roster:write"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "discordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{15,22}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{8,64}$"
+            },
+            "description": "A repeat within 24 h (same method, path and body) gets the first answer, header Idempotent-Replayed: true. The same key for another request: 422 idempotency_conflict."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["signup"],
+                      "properties": {
+                        "signup": {
+                          "$ref": "#/components/schemas/RosterEntry"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Signed up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["signup"],
+                      "properties": {
+                        "signup": {
+                          "$ref": "#/components/schemas/RosterEntry"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteSignup",
+        "summary": "Take off a sign-up this partner made (and their place in line)",
+        "security": [
+          {
+            "partnerKey": ["roster:write"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "discordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{15,22}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{8,64}$"
+            },
+            "description": "A repeat within 24 h (same method, path and body) gets the first answer, header Idempotent-Replayed: true. The same key for another request: 422 idempotency_conflict."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["removed"],
+                      "properties": {
+                        "removed": {
+                          "const": true
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/partner/proposals": {
+      "post": {
+        "operationId": "createProposal",
+        "summary": "Propose an event to the host; nothing happens until an officer approves it",
+        "security": [
+          {
+            "partnerKey": ["proposals:write"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{8,64}$"
+            },
+            "description": "A repeat within 24 h (same method, path and body) gets the first answer, header Idempotent-Replayed: true. The same key for another request: 422 idempotency_conflict."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Proposed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Proposal"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "get": {
+        "operationId": "listProposals",
+        "summary": "This partner's proposals, newest first (50)",
+        "security": [
+          {
+            "partnerKey": ["proposals:write"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": ["pending", "approved", "rejected"]
+            },
+            "description": "Only these."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["proposals"],
+                      "properties": {
+                        "proposals": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Proposal"
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/partner/proposals/{proposalId}": {
+      "get": {
+        "operationId": "getProposal",
+        "summary": "One of this partner's proposals",
+        "security": [
+          {
+            "partnerKey": ["proposals:write"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Proposal"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/partner/changes": {
+      "get": {
+        "operationId": "changes",
+        "summary": "What changed since a point in the feed, oldest first",
+        "description": "Pass next back as after. A change says what changed, never the data: fetch the event or roster (with If-None-Match). A change can repeat; treat each as 'fetch again'. Kept 30 days: an older after answers 410 cursor_expired (resync from /events, then after=0).",
+        "security": [
+          {
+            "partnerKey": ["events:read"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "description": "The last seq you have (next from the previous answer)."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            },
+            "description": "Most changes to return."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["changes", "next"],
+                      "properties": {
+                        "changes": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Change"
+                          }
+                        },
+                        "next": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "partnerKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "asop_pk_ key from the host server's admins. Scopes are listed per operation."
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Refused",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Role": {
+        "type": "object",
+        "required": ["id", "name", "slots", "filled", "waitlisted", "restricted"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Send it as roleId to sign someone up for this role."
+          },
+          "name": {
+            "type": "string"
+          },
+          "slots": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "filled": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "waitlisted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "restricted": {
+            "type": "boolean",
+            "description": "Kept for one server's members: this partner can't fill it (unless it's the partner's own server)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Event": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "musterPoint",
+          "startTime",
+          "endTime",
+          "status",
+          "recurring",
+          "host",
+          "roles",
+          "signups",
+          "briefingSummary",
+          "url",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "musterPoint": {
+            "type": ["string", "null"]
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "status": {
+            "enum": ["scheduled", "live", "ended", "cancelled"]
+          },
+          "recurring": {
+            "type": "boolean"
+          },
+          "host": {
+            "type": "object",
+            "required": ["name", "tag"],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "tag": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            }
+          },
+          "signups": {
+            "type": "object",
+            "required": ["total", "confirmed", "maybe", "waitlisted"],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "confirmed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maybe": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "waitlisted": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "briefingSummary": {
+            "type": ["string", "null"],
+            "description": "The published mission briefing's objective, if any."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The host's events on the ASOP website."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RosterEntry": {
+        "type": "object",
+        "required": ["displayName", "role", "status", "waitingFor", "org", "source", "mine", "updatedAt"],
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["id", "name"],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": ["confirmed", "maybe", "waitlisted"]
+          },
+          "waitingFor": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["id", "name"],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "org": {
+            "type": "object",
+            "required": ["tag"],
+            "properties": {
+              "tag": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "source": {
+            "enum": ["host", "ally", "partner"]
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Signed up through this partner, or from the partner's own Discord server."
+          },
+          "discordId": {
+            "type": "string",
+            "description": "Only when mine is true."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Change": {
+        "type": "object",
+        "required": ["seq", "type", "eventId", "proposalId", "at"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "type": {
+            "enum": [
+              "event.shared",
+              "event.updated",
+              "event.cancelled",
+              "event.unshared",
+              "roster.changed",
+              "proposal.reviewed"
+            ]
+          },
+          "eventId": {
+            "type": ["string", "null"]
+          },
+          "proposalId": {
+            "type": ["string", "null"]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Proposal": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "musterPoint",
+          "startTime",
+          "endTime",
+          "roles",
+          "note",
+          "status",
+          "eventId",
+          "reason",
+          "createdAt",
+          "reviewedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "musterPoint": {
+            "type": ["string", "null"]
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "count"],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "note": {
+            "type": ["string", "null"]
+          },
+          "status": {
+            "enum": ["pending", "approved", "rejected"]
+          },
+          "eventId": {
+            "type": ["string", "null"],
+            "description": "The event made when it was approved."
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "description": "Why it was rejected, if the host said."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Me": {
+        "type": "object",
+        "required": ["partner", "host", "key", "rateLimits", "webhook"],
+        "properties": {
+          "partner": {
+            "type": "object",
+            "required": ["id", "name", "tag", "shareMode"],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "tag": {
+                "type": "string"
+              },
+              "shareMode": {
+                "enum": ["auto", "pick"]
+              }
+            },
+            "additionalProperties": false
+          },
+          "host": {
+            "type": "object",
+            "required": ["name", "tag"],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "tag": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "key": {
+            "type": "object",
+            "required": ["label", "prefix", "scopes", "expiresAt"],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "enum": ["events:read", "roster:read", "roster:write", "proposals:write"]
+                }
+              },
+              "expiresAt": {
+                "type": ["string", "null"],
+                "format": "date-time"
+              }
+            },
+            "additionalProperties": false
+          },
+          "rateLimits": {
+            "type": "object",
+            "required": ["windowSeconds", "reads", "writes"],
+            "properties": {
+              "windowSeconds": {
+                "type": "integer"
+              },
+              "reads": {
+                "type": "integer"
+              },
+              "writes": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          },
+          "webhook": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["url", "active"],
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "active": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SignupBody": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Required for a new sign-up; kept otherwise."
+          },
+          "roleId": {
+            "type": ["string", "null"],
+            "description": "A role id from the event; null = Unassigned. A full role puts them in line for it."
+          },
+          "tentative": {
+            "type": "boolean",
+            "description": "Maybe: needs roleId null."
+          }
+        }
+      },
+      "ProposalBody": {
+        "type": "object",
+        "required": ["name", "startTime"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "In the future, within a year."
+          },
+          "endTime": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "description": {
+            "type": ["string", "null"],
+            "maxLength": 2000
+          },
+          "musterPoint": {
+            "type": ["string", "null"],
+            "maxLength": 300
+          },
+          "note": {
+            "type": ["string", "null"],
+            "maxLength": 500,
+            "description": "For the host's officers."
+          },
+          "roles": {
+            "type": "array",
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "required": ["name", "slots"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50
+                },
+                "slots": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["success", "error", "code"],
+        "properties": {
+          "success": {
+            "const": false
+          },
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "not_enabled",
+              "unauthorized",
+              "forbidden_scope",
+              "not_found",
+              "bad_request",
+              "rate_limited",
+              "idempotency_required",
+              "idempotency_conflict",
+              "signups_closed",
+              "already_signed_up",
+              "not_your_signup",
+              "not_signed_up",
+              "unknown_role",
+              "role_restricted",
+              "cursor_expired",
+              "too_many_proposals"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

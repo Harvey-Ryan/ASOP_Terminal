@@ -30,6 +30,7 @@ import {
   sanitizeBriefing,
 } from '@dem/shared';
 import { announceShareEnded, handleShareNotice } from './shareNoticeService.js';
+import { carryPartnerShares } from './partnerShareService.js';
 
 // Planned pauses between Discord calls; not counted as slow by the scheduler (utils/pacing.ts).
 import { pacedSleep as sleep } from '../utils/pacing.js';
@@ -1105,6 +1106,10 @@ export async function spawnNextRecurrence(eventId: string) {
   // shares don't carry over. Rules: planShares in packages/shared/src/allies.ts.
   await shareNextOccurrence(eventId, next.id, event.guildId).catch((err) =>
     console.error(`[bot] spawnNextRecurrence: sharing ${next.id} with allies failed:`, err),
+  );
+  // Partner API (v1.80.0): the same partners see (or don't see) the next one.
+  await carryPartnerShares(eventId, next.id).catch((err) =>
+    console.error(`[bot] spawnNextRecurrence: carrying partner shares to ${next.id} failed:`, err),
   );
 
   // Build reminder schedule.

@@ -70,14 +70,22 @@ export const LIVE_MODELS: Record<string, LiveModelSpec> = {
   TradeMessage: { keys: ['tradeId'], topics: async (r) => [t('trade', r.tradeId)] },
   // The desktop overlay's Events tab (v1.68.0): "events in this host server changed".
   // Only the desktop stream listens; browsers can't ask for it (isLiveTopic).
-  Event: { keys: ['guildId'], topics: async (r) => [t('events-guild', r.guildId)] },
+  // Partner API (v1.80.0): "pe:<eventId>" (the event changed) and "pr:<eventId>" (its roster
+  // changed) feed the partners' change feed (API lib/partnerChanges.ts). No stream accepts them.
+  Event: { keys: ['id', 'guildId'], topics: async (r) => [t('events-guild', r.guildId), t('pe', r.id)] },
   EventRsvp: {
     keys: ['eventId'],
-    topics: async (r, look) => [t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string)))],
+    topics: async (r, look) => [
+      t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string))),
+      t('pr', r.eventId),
+    ],
   },
   EventWaitlist: {
     keys: ['eventId'],
-    topics: async (r, look) => [t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string)))],
+    topics: async (r, look) => [
+      t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string))),
+      t('pr', r.eventId),
+    ],
   },
   // Help calls (v1.74.0): one topic for all calls; only the desktop stream listens (isLiveTopic
   // refuses it from browsers), and who may see which call is checked when the app refetches.

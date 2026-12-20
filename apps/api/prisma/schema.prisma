@@ -75,6 +75,7 @@ model Guild {
   memberPins  MemberPin[]
   allyLinksA  GuildAlly[]       @relation("AllyGuildA")
   allyLinksB  GuildAlly[]       @relation("AllyGuildB")
+  partners    Partner[]
 }
 
 /// The role a User holds within a Guild.
@@ -289,6 +290,7 @@ model Event {
   allianceGuilds EventAllianceGuild[]
   guildShares    EventGuildShare[]
   briefing       EventBriefing?
+  partnerShares  PartnerEventShare[]
 
   @@index([guildId])
   @@index([startTime])
@@ -307,6 +309,8 @@ model EventRsvp {
   tentative Boolean  @default(false)
   /// The Discord server they signed up from (v1.20.0), for server tags on shared events. Null = unknown (treated as the host).
   guildId   String?
+  /// Partner API (v1.80.0): the Partner whose tool made this sign-up; only that partner may change or remove it.
+  partnerId String?
   updatedAt DateTime @default(now()) @updatedAt
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
@@ -326,6 +330,8 @@ model EventWaitlist {
   role      String
   /// Server they joined from: a role limited to one server only takes its members
   guildId   String
+  /// Partner API (v1.80.0): the Partner whose tool put them in line
+  partnerId String?
   createdAt DateTime @default(now())
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
@@ -2019,4 +2025,199 @@ model DesktopActionLog {
   @@unique([tokenId, idempotencyKey])
   @@index([createdAt])
   @@index([discordId, createdAt])
+}
+
+// ── Partner API (v1.80.0) ─────────────────────────────────────────────────────
+// Other orgs' own tools read a host server's shared events and rosters and sign
+// their own members up, with a key the host's admins issue
+// (docs/features/partners/partner-api.md). Nothing here is reachable with the
+// website's cookie: /api/v1/partner takes only a partner key.
+
+/// AUTO: every event of the host is shared (except ones removed); PICK: only events shared one by one.
+enum PartnerShareMode {
+  AUTO
+  PICK
+}
+
+enum PartnerStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+/// An org whose tool may use the Partner API with one host server.
+model Partner {
+  id             String           @id @default(cuid())
+  /// The host server (internal Guild.id)
+  hostGuildId    String
+  name           String
+  /// Short tag shown on rosters for this partner's sign-ups; unique per host
+  tag            String
+  /// The partner org's own Discord server (snowflake), when it has one: per-server role
+  /// limits use it, and sign-ups from that server count as the partner's own ("mine").
+  discordGuildId String?
+  shareMode      PartnerShareMode @default(PICK)
+  status         PartnerStatus    @default(ACTIVE)
+  /// Discord id of the host admin who added it (Your data)
+  createdById    String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  hostGuild Guild               @relation(fields: [hostGuildId], references: [id], onDelete: Cascade)
+  keys      PartnerKey[]
+  shares    PartnerEventShare[]
+  webhook   PartnerWebhook?
+  proposals PartnerProposal[]
+
+  @@unique([hostGuildId, tag])
+  @@index([hostGuildId])
+}
+
+/// A partner's API key. Only the SHA-256 is stored; the key is shown once.
+model PartnerKey {
+  id          String    @id @default(cuid())
+  partnerId   String
+  /// First characters of the key after its prefix, to tell keys apart
+  prefix      String
+  tokenHash   String    @unique
+  /// JSON: PartnerScope[]
+  scopes      String    @default("[]")
+  label       String
+  expiresAt   DateTime?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  /// Discord id of the host admin who made it (Your data)
+  createdById String
+  createdAt   DateTime  @default(now())
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId])
+}
+
+enum PartnerEventShareStatus {
+  ACTIVE
+  REMOVED
+}
+
+/// One event shared with (ACTIVE) or taken from (REMOVED) one partner. In AUTO mode
+/// only REMOVED rows matter; rows carry over to a series' next occurrence.
+model PartnerEventShare {
+  id          String                  @id @default(cuid())
+  eventId     String
+  partnerId   String
+  status      PartnerEventShareStatus @default(ACTIVE)
+  /// Discord id of the officer who shared or removed it; null when carried over (Your data)
+  changedById String?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, partnerId])
+  @@index([partnerId, status])
+}
+
+/// Where a partner wants change notices pushed (one per partner). The secret is
+/// AES-256-GCM encrypted (lib/aiKeys.ts) and never returned after it's made.
+model PartnerWebhook {
+  id            String    @id @default(cuid())
+  partnerId     String    @unique
+  url           String
+  secretCipher  String
+  active        Boolean   @default(true)
+  /// Every change up to this PartnerChange.seq has been delivered
+  deliveredSeq  Int       @default(0)
+  /// Failed attempts in a row; after the last retry it's switched off
+  failures      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  lastSuccessAt DateTime?
+  lastError     String?
+  disabledAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+}
+
+/// The change feed: one numbered row per change a partner can see. Says what
+/// changed, never the data; kept PARTNER_CHANGE_KEEP_DAYS.
+model PartnerChange {
+  seq        Int      @id @default(autoincrement())
+  partnerId  String
+  /// event.shared | event.updated | event.cancelled | event.unshared | roster.changed | proposal.reviewed
+  type       String
+  eventId    String?
+  proposalId String?
+  createdAt  DateTime @default(now())
+
+  @@index([partnerId, seq])
+  @@index([createdAt])
+}
+
+enum PartnerProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// An event a partner proposes to the host; nothing happens until an officer approves it.
+model PartnerProposal {
+  id           String                @id @default(cuid())
+  partnerId    String
+  name         String
+  description  String?
+  musterPoint  String?
+  startTime    DateTime
+  endTime      DateTime?
+  /// JSON: { name, count }[]
+  roles        String                @default("[]")
+  note         String?
+  status       PartnerProposalStatus @default(PENDING)
+  /// The event made when it was approved
+  eventId      String?
+  reason       String?
+  /// Discord id of the officer who answered it (Your data)
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, status])
+}
+
+/// A partner write's Idempotency-Key with the answer it got, so a repeat within
+/// 24 h gets the same answer and writes nothing. The answer names one person
+/// (discordId), so it's in Your data delete.
+model PartnerIdempotency {
+  id          String   @id @default(cuid())
+  partnerId   String
+  key         String
+  requestHash String
+  statusCode  Int
+  /// The answer sent, as JSON text
+  response    String
+  discordId   String?
+  createdAt   DateTime @default(now())
+
+  @@unique([partnerId, key])
+  @@index([createdAt])
+}
+
+/// Every Partner API call (paths with Discord ids masked), for the host's
+/// admins; kept PARTNER_CALL_KEEP_DAYS. Nothing about a person is stored.
+model PartnerCallLog {
+  id         String   @id @default(cuid())
+  partnerId  String
+  keyId      String
+  method     String
+  path       String
+  statusCode Int
+  durationMs Int
+  createdAt  DateTime @default(now())
+
+  @@index([partnerId, createdAt])
+  @@index([createdAt])
 }
