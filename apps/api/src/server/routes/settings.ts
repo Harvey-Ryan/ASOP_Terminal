@@ -31,6 +31,7 @@ import {
   type DiscordRoleInfo,
   type SetupChecklistDto,
   type SetupDiscord,
+  partnerApiOn,
 } from '@dem/shared';
 
 export const settingsRouter = Router();
@@ -100,6 +101,8 @@ settingsRouter.get('/:guildId/my-permissions', requireAuth, async (req, res) => 
         tournamentsEnabled: on('tournamentsEnabled'),
         jobsEnabled: on('jobsEnabled'),
         assistantAvailable: assistantAvailable(guildId),
+        // Partner API (v1.80.0): the Partners page and the event's Partners row; their routes check managers/creators.
+        partnersAvailable: partnerApiOn(process.env),
         hiddenModules: [...hidden],
         rsiOrgRequired: orgRequired,
         rsiVerified,

@@ -89,7 +89,17 @@
   `GET …/partner-proposals`, `POST …/partner-proposals/:id/approve { changes? }`
   (makes the event as the officer, PENDING with the usual reminders, shared with
   the partner, `/trigger/event/:id`) and `…/reject { reason? }`.
-- Not built yet: a website page for these, a Discord notice for new proposals.
+- Website (v1.81.0): Org Settings → Partners (`pages/settings/PartnersSettingsPage.tsx`,
+  `/dashboard/servers/:guildId/settings/partners`, sidebar link when
+  `my-permissions.partnersAvailable`): add a partner, share mode and Discord
+  server, suspend / resume / remove (type the tag), keys (made with a label,
+  scopes and expiry, shown once with Copy, revoke), webhook (secret shown once,
+  status, switch on / off, remove), recent calls, and the queue of proposed
+  events (approve / decline with a reason). The event detail's Partners row
+  (`components/partners/EventPartnersRow.tsx`, under Shared With, host event
+  creators) lists each partner, whether it sees the event and its sign-ups, with
+  Share / Take back (before the start).
+- Not built yet: a Discord notice for new proposals.
 
 ## Change feed and webhooks
 

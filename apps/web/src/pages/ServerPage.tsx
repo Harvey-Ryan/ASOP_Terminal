@@ -35,6 +35,7 @@ import { applyShade, loadShade, saveShade } from '@/lib/shade';
 import { lootApi } from '@/api/loot';
 import { auctionsApi } from '@/api/auctions';
 import { settingsApi } from '@/api/settings';
+import { EventPartnersRow } from '@/components/partners/EventPartnersRow';
 import { canManageGuild, eventNotStarted, serverHeadcount, serverTagOf } from '@dem/shared';
 import type { EventDto, EventRole, CreateEventBody, EventTemplateDto, MyPickDto, RsvpDto } from '@dem/shared';
 import { resolveUsername } from '@/lib/displayName';
@@ -1392,6 +1393,9 @@ function EventDetailView({
           </div>
         </div>
       ) : null}
+
+      {/* Partner API (v1.80.0): which partner orgs' tools see this event — host event creators only */}
+      {canManage && <EventPartnersRow guildId={guildId} event={ev} rowCls={rowCls} labelCls={labelCls} />}
 
       {templateName !== null && (
         <form

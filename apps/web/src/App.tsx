@@ -32,6 +32,7 @@ const StandaloneLootSessionPage = lazyPage(
 const ModuleEventBotPage = lazyPage(() => import('./pages/settings/ModuleEventBotPage'), 'ModuleEventBotPage');
 const BotSettingsPage = lazyPage(() => import('./pages/settings/BotSettingsPage'), 'BotSettingsPage');
 const AssistantSettingsPage = lazyPage(() => import('./pages/settings/AssistantSettingsPage'), 'AssistantSettingsPage');
+const PartnersSettingsPage = lazyPage(() => import('./pages/settings/PartnersSettingsPage'), 'PartnersSettingsPage');
 const PermissionsPage = lazyPage(() => import('./pages/settings/PermissionsPage'), 'PermissionsPage');
 const DkpSettingsPage = lazyPage(() => import('./pages/settings/DkpSettingsPage'), 'DkpSettingsPage');
 const GameDataPage = lazyPage(() => import('./pages/settings/GameDataPage'), 'GameDataPage');
@@ -259,6 +260,7 @@ export default function App() {
             />
             <Route path="servers/:guildId/settings/bot" element={<BotSettingsPage />} />
             <Route path="servers/:guildId/settings/assistant" element={<AssistantSettingsPage />} />
+            <Route path="servers/:guildId/settings/partners" element={<PartnersSettingsPage />} />
             <Route path="servers/:guildId/settings/allies" element={<AlliesPage />} />
             <Route path="servers/:guildId/settings/game-data" element={<GameDataPage />} />
             <Route path="servers/:guildId/settings/sc-data" element={<ScDataPage />} />

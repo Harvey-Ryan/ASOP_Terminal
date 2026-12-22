@@ -85,6 +85,8 @@ export interface GuildMyPermissions {
   jobsEnabled: boolean;
   /** The AI assistant is offered to this server (v1.56.0 rollout); its settings are for server admins */
   assistantAvailable?: boolean;
+  /** The Partner API is on (v1.80.0): the Partners page (server admins) and the event's Partners row */
+  partnersAvailable?: boolean;
   /** Modules a platform admin hid for every server (v1.28.0); their *Enabled flags are already false */
   hiddenModules?: ModuleSetting[];
   rsiOrgRequired: boolean;

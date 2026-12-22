@@ -750,6 +750,17 @@ export function DashboardLayout() {
                       </NavLink>
                     )}
 
+                    {myPerms?.partnersAvailable && (
+                      <NavLink
+                        to={`/dashboard/servers/${activeGuild!.id}/settings/partners`}
+                        title={navCollapsed ? 'Partners' : undefined}
+                        className={navCls}
+                      >
+                        <Handshake className="h-4 w-4 shrink-0" />
+                        {!navCollapsed && 'Partners'}
+                      </NavLink>
+                    )}
+
                     <NavLink
                       to={`/dashboard/servers/${activeGuild!.id}/settings/game-data`}
                       title={navCollapsed ? 'Game Data' : undefined}
