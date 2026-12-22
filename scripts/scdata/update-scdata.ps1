@@ -71,7 +71,13 @@ if (-not $Build) {
 Write-Host "Build: $Build"
 
 if (-not (Test-Path (Join-Path $DataRepo '.git'))) { throw "$DataRepo isn't a git clone of your data repo." }
-$last = (git -C $DataRepo log -1 --format=%s 2>$null)
+# Windows PowerShell turns a native command's redirected stderr into an error
+# under 'Stop', so the checks that silence it run under 'Continue'.
+function Quiet([scriptblock] $block) {
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { & $block 2>$null } finally { $ErrorActionPreference = $old }
+}
+$last = Quiet { git -C $DataRepo log -1 --format=%s }
 if ($last -eq $Build -and -not $Force) {
   Write-Host "Your data repo already has $Build. Nothing to do (use -Force to rebuild it)." -ForegroundColor Green
   exit 0
@@ -84,8 +90,8 @@ $unp4k = Join-Path $Unp4kDir 'unp4k.exe'
 $unforge = @('unforge.cli.exe', 'unforge.exe') | ForEach-Object { Join-Path $Unp4kDir $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not (Test-Path $unp4k) -or -not $unforge) { throw "unp4k.exe and unforge(.cli).exe not found in $Unp4kDir (unp4k v5.0.5, win-x64)." }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker is not installed or not on PATH.' }
-docker info *> $null
-if ($LASTEXITCODE -ne 0) { throw 'Docker is not running: start Docker Desktop.' }
+Quiet { docker info } | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Docker is not running: start Docker Desktop and wait until it says Engine running.' }
 
 $dumper = Join-Path $WorkDir 'scdatadumper'
 if (Test-Path (Join-Path $dumper '.git')) {
