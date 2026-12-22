@@ -103,12 +103,15 @@ Write-Host "scdatadumper at $(git -C $dumper log -1 --format='%h %cs')"
 # The dumper's own image lacks PHP's zip extension (it reads .socpak files with
 # ZipArchive) and caps PHP at 2 GB. Build from a copy of its Dockerfile with
 # both fixed, through a compose override, so its files stay untouched.
-$dockerfile = Get-Content (Join-Path $dumper 'Dockerfile') -Raw
+# Line by line: git on Windows may check the Dockerfile out with CRLF endings.
 $zip = 'RUN apt-get update && apt-get install -y --no-install-recommends libzip-dev && docker-php-ext-install zip && rm -rf /var/lib/apt/lists/*'
-if ($dockerfile -notmatch 'docker-php-ext-install[^\n]*zip') {
-  $dockerfile = [regex]::Replace($dockerfile, '(?m)^(FROM php:[^\r\n]*)$', "`$1`n`n$zip", 1)
+$lines = [System.Collections.Generic.List[string]]::new()
+foreach ($line in (Get-Content (Join-Path $dumper 'Dockerfile'))) {
+  $lines.Add(($line -replace 'memory_limit = \d+[KMG]?', 'memory_limit = -1'))
+  if ($line -match '^FROM php:') { $lines.Add($zip) }
 }
-$dockerfile = $dockerfile -replace 'memory_limit = \d+[KMG]?', 'memory_limit = -1'
+$dockerfile = ($lines -join "`n") + "`n"
+if ($dockerfile -notmatch 'docker-php-ext-install zip') { throw "Couldn't add PHP's zip extension to the dumper's Dockerfile (no 'FROM php:' line?)." }
 [IO.File]::WriteAllText((Join-Path $dumper 'Dockerfile.asop'), $dockerfile)
 [IO.File]::WriteAllText((Join-Path $dumper 'compose.override.yaml'), "services:`n  scdatadumper:`n    build:`n      dockerfile: Dockerfile.asop`n")
 
@@ -128,6 +131,8 @@ if (Test-Path $export) { Remove-Item -Recurse -Force $export }
 New-Item -ItemType Directory -Force -Path $export | Out-Null
 Run docker @('compose', 'up', '-d', '--build', '--force-recreate') $dumper
 try {
+  $modules = Quiet { docker compose --project-directory $dumper exec -T scdatadumper php -m }
+  if (-not ($modules -contains 'zip')) { throw "The dumper's PHP has no zip extension; it can't read .socpak files." }
   Run docker @('compose', 'exec', '-T', 'scdatadumper', 'php', 'cli.php', 'load:data', 'import', 'export', '--overwrite') $dumper
 } finally {
   Run docker @('compose', 'down') $dumper
