@@ -100,6 +100,17 @@ if (Test-Path (Join-Path $dumper '.git')) {
   git clone --quiet --depth 1 $DumperRepo $dumper
 }
 Write-Host "scdatadumper at $(git -C $dumper log -1 --format='%h %cs')"
+# The dumper's own image lacks PHP's zip extension (it reads .socpak files with
+# ZipArchive) and caps PHP at 2 GB. Build from a copy of its Dockerfile with
+# both fixed, through a compose override, so its files stay untouched.
+$dockerfile = Get-Content (Join-Path $dumper 'Dockerfile') -Raw
+$zip = 'RUN apt-get update && apt-get install -y --no-install-recommends libzip-dev && docker-php-ext-install zip && rm -rf /var/lib/apt/lists/*'
+if ($dockerfile -notmatch 'docker-php-ext-install[^\n]*zip') {
+  $dockerfile = [regex]::Replace($dockerfile, '(?m)^(FROM php:[^\r\n]*)$', "`$1`n`n$zip", 1)
+}
+$dockerfile = $dockerfile -replace 'memory_limit = \d+[KMG]?', 'memory_limit = -1'
+[IO.File]::WriteAllText((Join-Path $dumper 'Dockerfile.asop'), $dockerfile)
+[IO.File]::WriteAllText((Join-Path $dumper 'compose.override.yaml'), "services:`n  scdatadumper:`n    build:`n      dockerfile: Dockerfile.asop`n")
 
 $import = Join-Path $dumper 'import'
 $export = Join-Path $dumper 'export'
