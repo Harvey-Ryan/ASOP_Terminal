@@ -127,6 +127,7 @@ function EventEditView({
   const [roles, setRoles] = useState<EventRole[]>(() => ensureRoleIds(event.roles ?? []));
   const [vcNames, setVcNames] = useState<string[]>(event.vcNames ?? []);
   const [briefingChannel, setBriefingChannel] = useState(event.briefingChannel ?? false);
+  const [vcPtt, setVcPtt] = useState(event.vcPtt ?? false);
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(event.imageUrl ?? null);
   const [formError, setFormError] = useState<string | null>(null);
   const [draggingUserId, setDraggingUserId] = useState<string | null>(null);
@@ -228,6 +229,7 @@ function EventEditView({
       roles: roles.filter((r) => r.name.trim()),
       vcNames: vcNames.filter(Boolean),
       briefingChannel,
+      vcPtt,
       imageUrl: selectedImageUrl ?? undefined,
     });
   }
@@ -424,6 +426,29 @@ function EventEditView({
             <Plus className="h-3.5 w-3.5" />
             Add VC
           </Button>
+          <label className="flex items-center gap-3 cursor-pointer pt-1">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={vcPtt}
+              onClick={() => setVcPtt((v) => !v)}
+              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-primary-foreground/40 ${
+                vcPtt ? 'bg-primary-foreground' : 'bg-primary-foreground/20'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-primary shadow-sm transition-transform ${
+                  vcPtt ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
+            <span className="text-sm text-primary-foreground/90">
+              Push-to-Talk
+              <span className="block text-[11px] text-primary-foreground/50">
+                Members need push-to-talk in this event's channels
+              </span>
+            </span>
+          </label>
           <label className="flex items-center gap-3 cursor-pointer pt-1">
             <button
               type="button"
@@ -664,6 +689,15 @@ function EventDetailView({
   const createVcsMutation = useMutation({
     mutationFn: () => eventsApi.createVcs(guildId, event.id),
     onSuccess: invalidateEvent,
+  });
+
+  // Push-to-talk in the event's voice channels, also while it runs (v1.84.0).
+  const pttMutation = useMutation({
+    mutationFn: (vcPtt: boolean) => eventsApi.update(guildId, event.id, { vcPtt }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['events', guildId, event.id], updated);
+      invalidateEvent();
+    },
   });
 
   const endMutation = useMutation({
@@ -1467,6 +1501,26 @@ function EventDetailView({
                 {createVcsMutation.isPending ? 'Creating…' : createVcsMutation.isSuccess ? 'Queued' : 'Create VCs'}
               </Button>
             )}
+          {canManage && ev.vcNames.length > 0 && (ev.status === 'PENDING' || ev.status === 'ACTIVE') && (
+            <Button
+              size="sm"
+              role="switch"
+              aria-checked={ev.vcPtt}
+              title={
+                ev.vcPtt
+                  ? "Everyone in this event's voice channels has to use push-to-talk. Click to allow voice activity."
+                  : "Make this event's voice channels push-to-talk, right away if they're open."
+              }
+              className={`gap-1 border-2 border-primary-foreground hover:bg-accent hover:text-accent-foreground ${
+                ev.vcPtt ? 'bg-primary-foreground text-primary' : 'bg-primary text-primary-foreground'
+              }`}
+              onClick={() => pttMutation.mutate(!ev.vcPtt)}
+              disabled={pttMutation.isPending}
+            >
+              <Mic className="h-3.5 w-3.5" />
+              {ev.vcPtt ? 'Push-to-talk: On' : 'Push-to-talk: Off'}
+            </Button>
+          )}
           {canManage && ev.status === 'ENDED' && (
             <Button
               size="sm"

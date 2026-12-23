@@ -247,7 +247,7 @@ and exactly these permissions (not Administrator; v1.29.0):
 | `Read Message History`     | Update its own posts                                                                                                       |
 | `Manage Messages`          | Pin event posts                                                                                                            |
 | `Manage Channels`          | Create and remove event voice channels (and the setup checklist's "Create it", and the "events" forum when none is chosen) |
-| `Manage Roles`             | The loot draft picker role, and push-to-talk in briefing channels                                                          |
+| `Manage Roles`             | The loot draft picker role, and push-to-talk in voice channels                                                             |
 | `Manage Events`            | Keep Discord events in step with ASOP                                                                                      |
 | `Create Events`            | Add events to Discord's Events list                                                                                        |
 | `View Audit Log`           | Find who added the bot, to send them the setup link                                                                        |

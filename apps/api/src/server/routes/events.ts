@@ -16,7 +16,7 @@ import {
 import { hasAnyRole } from '../../lib/memberRoles.js';
 import { getGuildMember } from '../../lib/discordRest.js';
 import { createPlannedShares, endShare, notAllyError, notifyShare, planEventShares } from '../../lib/allyShares.js';
-import { ValidationError, requireStr, optStr, optEnum, optStrArr } from '../../lib/validate.js';
+import { ValidationError, requireStr, optStr, optEnum, optStrArr, optBool } from '../../lib/validate.js';
 import { applyTemplateToNewEvent } from '../../lib/eventTemplates.js';
 import type {
   AfterActionOutcome,
@@ -290,6 +290,7 @@ eventsRouter.post('/:guildId/events', requireAuth, async (req, res) => {
         if (isNaN(recurEndsAt.getTime())) throw new ValidationError('recurEndsAt is not a valid date');
       }
       if (body.vcNames !== undefined) optStrArr(body.vcNames, 'vcNames', 10, 100);
+      if (body.vcPtt !== undefined) optBool(body.vcPtt, 'vcPtt');
       if (body.roles !== undefined && !Array.isArray(body.roles)) throw new ValidationError('roles must be an array');
       if (Array.isArray(body.roles) && body.roles.length > 50)
         throw new ValidationError('roles must have at most 50 items');
@@ -333,6 +334,7 @@ eventsRouter.post('/:guildId/events', requireAuth, async (req, res) => {
         roles: JSON.stringify(body.roles ?? []),
         vcNames: JSON.stringify(body.vcNames ?? []),
         briefingChannel: body.briefingChannel ?? false,
+        vcPtt: body.vcPtt ?? false,
         imageUrl: body.imageUrl ?? null,
         pollData: body.poll ? JSON.stringify(body.poll) : null,
         createdById: dbUser.discordId,
@@ -652,6 +654,7 @@ eventsRouter.patch('/:guildId/events/:eventId', requireAuth, async (req, res) =>
     if (body.imageUrl !== undefined) optStr(body.imageUrl, 'imageUrl', 1000);
     if (body.roles !== undefined && !Array.isArray(body.roles)) throw new ValidationError('roles must be an array');
     if (body.vcNames !== undefined) optStrArr(body.vcNames, 'vcNames', 10, 100);
+    if (body.vcPtt !== undefined) optBool(body.vcPtt, 'vcPtt');
   } catch (err) {
     if (err instanceof ValidationError) {
       res.status(400).json({ success: false, error: err.message } satisfies ApiResponse);
@@ -668,6 +671,7 @@ eventsRouter.patch('/:guildId/events/:eventId', requireAuth, async (req, res) =>
   if (body.roles !== undefined) data['roles'] = JSON.stringify(body.roles);
   if (body.vcNames !== undefined) data['vcNames'] = JSON.stringify(body.vcNames);
   if (body.briefingChannel !== undefined) data['briefingChannel'] = body.briefingChannel;
+  if (typeof body.vcPtt === 'boolean') data['vcPtt'] = body.vcPtt;
   let newStartTime: Date | undefined;
   if (body.startTime !== undefined) {
     const startTime = new Date(body.startTime);
@@ -744,6 +748,8 @@ eventsRouter.patch('/:guildId/events/:eventId', requireAuth, async (req, res) =>
   announceWaitlistMoves(eventId, moves);
 
   triggerBot(`/trigger/sync/${eventId}`);
+  // Push-to-talk switched while its voice channels are open (v1.84.0): change them now.
+  if (updated.vcPtt !== event.vcPtt && updated.vcIds !== '[]') triggerBot(`/trigger/ptt/${guildId}/${eventId}`);
   res.json({ success: true, data: toDto(updated) } satisfies ApiResponse<EventDto>);
 });
 
@@ -1204,6 +1210,7 @@ function toDto(event: EventWithRsvpsAndShares | EventWithRsvps): EventDto {
     vcNames: JSON.parse(event.vcNames) as string[],
     vcIds: JSON.parse(event.vcIds) as string[],
     briefingChannel: event.briefingChannel,
+    vcPtt: event.vcPtt,
     imageUrl: event.imageUrl,
     discordEventId: event.discordEventId,
     threadId: event.threadId,

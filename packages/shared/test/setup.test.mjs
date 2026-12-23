@@ -165,6 +165,28 @@ test("missing Manage Events and broken optional channels show up; working option
   assert.equal(ss.starstrings.page, 'bot');
 });
 
+test("automatic push-to-talk: channels the bot can't change, and deleted ones, show up (v1.84.0)", () => {
+  const d = discord({
+    roles: [{ id: BOT_ROLE, permissions: p(PERMS.VIEW_CHANNEL, PERMS.CONNECT, PERMS.MANAGE_ROLES) }],
+  });
+  d.channels.push(
+    { id: '10001', name: 'Lounge', type: 2, permission_overwrites: [] },
+    {
+      id: '10002',
+      name: 'Vault',
+      type: 2,
+      permission_overwrites: [{ id: G, type: 0, allow: '0', deny: p(PERMS.CONNECT) }],
+    },
+  );
+  const settings = { ...allOff, lootEnabled: false, pttAutoEnabled: true, pttChannelIds: '["10001","10002","10003"]' };
+  const s = byKey(setupChecklist({ settings, hasEvents: false, discord: d }));
+  assert.equal(s['ptt-10001'], undefined);
+  assert.match(s['ptt-10002'].detail, /missing Connect in Vault/);
+  assert.match(s['ptt-10003'].detail, /deleted/);
+  const off = byKey(setupChecklist({ settings: { ...settings, pttAutoEnabled: false }, hasEvents: false, discord: d }));
+  assert.equal(off['ptt-10002'], undefined);
+});
+
 test('switched-off modules add no steps; without Discord, chosen channels count as done', () => {
   const steps = setupChecklist({
     settings: {

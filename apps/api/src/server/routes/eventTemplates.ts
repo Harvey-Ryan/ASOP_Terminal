@@ -80,6 +80,7 @@ function cleanBody(body: UpsertEventTemplateBody) {
     roles: JSON.stringify(cleanRoles(body.roles)),
     vcNames: JSON.stringify(vcNames.map((v) => v.trim()).filter(Boolean)),
     briefingChannel: !!body.briefingChannel,
+    vcPtt: !!body.vcPtt,
     defaultDuration: d ?? null,
   };
 }
@@ -157,6 +158,7 @@ eventTemplatesRouter.post('/:guildId/event-templates', requireAuth, async (req, 
         roles: body.roles ?? parseRoles(ev.roles),
         vcNames: body.vcNames ?? (JSON.parse(ev.vcNames || '[]') as string[]),
         briefingChannel: body.briefingChannel ?? ev.briefingChannel,
+        vcPtt: body.vcPtt ?? ev.vcPtt,
         defaultDuration:
           body.defaultDuration !== undefined
             ? body.defaultDuration
@@ -233,6 +235,7 @@ eventTemplatesRouter.post('/:guildId/event-templates/from-event', requireAuth, a
     roles: event.roles,
     vcNames: event.vcNames,
     briefingChannel: event.briefingChannel,
+    vcPtt: event.vcPtt,
     imageUrl: event.imageUrl,
   };
   const existing = await prisma.eventTemplate.findUnique({ where: { sourceEventId: eventId } });

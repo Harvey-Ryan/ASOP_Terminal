@@ -323,6 +323,7 @@ One file per feature, by section (imported, so they load with this file).
 - Mission briefings (v1.36.0): @docs/features/events/briefings.md
 - Event templates (v1.41.0): @docs/features/events/templates.md
 - The event forum, made when missing (v1.71.0, allies' copies v1.71.1): @docs/features/events/event-forum.md
+- Push-to-talk (v1.84.0): @docs/features/events/push-to-talk.md
 
 ### Loot
 - Loot results and the event thread (v1.22.0): @docs/features/loot/loot-results.md

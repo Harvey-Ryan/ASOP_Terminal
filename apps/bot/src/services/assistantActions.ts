@@ -343,6 +343,7 @@ async function createEvent(ctx: ActionContext, args: Record<string, unknown>): P
         roles: tmpl.roles,
         vcNames: tmpl.vcNames,
         briefingChannel: tmpl.briefingChannel,
+        vcPtt: tmpl.vcPtt,
         createdById: ctx.userId,
         status: 'PENDING',
         templateId: tmpl.id,

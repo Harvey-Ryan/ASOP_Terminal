@@ -272,6 +272,7 @@ export const SECTIONS = [
       'roster',
       'afteraction',
       'tentative',
+      'pushtotalk',
     ],
     files: ['packages/shared/src/ics.ts', 'packages/shared/test/ics.test.mjs', 'apps/bot/src/utils/setupRetry.ts'],
     dirs: ['apps/web/src/pages/events/**'],

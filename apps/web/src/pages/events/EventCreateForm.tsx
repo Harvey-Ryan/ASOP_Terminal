@@ -230,6 +230,7 @@ export function EventCreateForm({
   const [roles, setRoles] = useState<EventRole[]>(() => ensureRoleIds(repeatSource?.roles ?? []));
   const [vcNames, setVcNames] = useState<string[]>(repeatSource?.vcNames ?? []);
   const [briefingChannel, setBriefingChannel] = useState(repeatSource?.briefingChannel ?? false);
+  const [vcPtt, setVcPtt] = useState(repeatSource?.vcPtt ?? false);
   const [duration, setDuration] = useState('120');
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(repeatSource?.imageUrl ?? null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -331,6 +332,7 @@ export function EventCreateForm({
     setRoles(ensureRoleIds(t.roles));
     setVcNames(t.vcNames);
     setBriefingChannel(t.briefingChannel);
+    setVcPtt(t.vcPtt);
     setSelectedImageUrl(t.imageUrl ?? null);
     if (t.defaultDuration) setDuration(String(t.defaultDuration));
     setFromTemplateId(t.id);
@@ -413,6 +415,7 @@ export function EventCreateForm({
       })),
       vcNames: vcNames.filter(Boolean),
       briefingChannel,
+      vcPtt,
       imageUrl: selectedImageUrl ?? undefined,
       repeatFromTemplateId: fromTemplateId,
       poll,
@@ -758,6 +761,29 @@ export function EventCreateForm({
             <Plus className="h-3.5 w-3.5" />
             Add VC
           </Button>
+          <label className="flex items-center gap-3 cursor-pointer pt-1">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={vcPtt}
+              onClick={() => setVcPtt((v) => !v)}
+              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-primary-foreground/40 ${
+                vcPtt ? 'bg-primary-foreground' : 'bg-primary-foreground/20'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-primary shadow-sm transition-transform ${
+                  vcPtt ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
+            <span className="text-sm text-primary-foreground/90">
+              Push-to-Talk
+              <span className="block text-[11px] text-primary-foreground/50">
+                Members need push-to-talk in this event's channels
+              </span>
+            </span>
+          </label>
           <label className="flex items-center gap-3 cursor-pointer pt-1">
             <button
               type="button"

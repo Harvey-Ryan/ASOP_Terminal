@@ -66,6 +66,7 @@ describe('event templates', () => {
             { name: 'Geo miners', count: 250 },
           ],
           vcNames: ['Ops', ' '],
+          vcPtt: true,
           defaultDuration: 120,
         })
         .expect(201)
@@ -77,6 +78,7 @@ describe('event templates', () => {
       useCount: 0,
       musterPoint: 'Port Tressler',
       vcNames: ['Ops'],
+      vcPtt: true,
       defaultDuration: 120,
     });
     expect(made.roles.map((r: { name: string; count: number }) => [r.name, r.count])).toEqual([

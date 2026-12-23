@@ -22,6 +22,8 @@ import { activityAvailable } from '../../lib/activityAvailable.js';
 import { hiddenModules } from '../../lib/hiddenModules.js';
 import {
   CREATABLE_CHANNELS,
+  PTT_THRESHOLD_DEFAULT,
+  parsePttChannelIds,
   isCreatableChannel,
   setupChecklist,
   withHiddenModules,
@@ -277,6 +279,10 @@ settingsRouter.get('/:guildId/settings', requireAuth, async (req, res) => {
         gameNoticeUntil: s?.gameNoticeUntil?.toISOString() ?? null,
         gameHangout: s?.gameHangout ?? null,
         allianceTag: s?.allianceTag ?? null,
+        pttAutoEnabled: s?.pttAutoEnabled ?? false,
+        pttThreshold: s?.pttThreshold ?? PTT_THRESHOLD_DEFAULT,
+        pttChannelIds: parsePttChannelIds(s?.pttChannelIds),
+        pttEventVcs: s?.pttEventVcs ?? false,
       },
     } satisfies ApiResponse);
   } catch (err) {

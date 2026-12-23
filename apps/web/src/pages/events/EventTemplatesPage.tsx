@@ -66,6 +66,7 @@ const toDraft = (t?: EventTemplateDto): Draft => ({
   roles: t?.roles.map((r) => ({ ...r })) ?? [],
   vcNames: t?.vcNames ?? [],
   briefingChannel: t?.briefingChannel ?? false,
+  vcPtt: t?.vcPtt ?? false,
   defaultDuration: t?.defaultDuration ?? 120,
 });
 
@@ -253,15 +254,26 @@ function TemplateForm({
             )}
           </div>
         </div>
-        <label className="flex items-start gap-2 text-sm sm:pt-7">
-          <input
-            type="checkbox"
-            className="mt-0.5 accent-[#b98a13]"
-            checked={d.briefingChannel}
-            onChange={(e) => set({ briefingChannel: e.target.checked })}
-          />
-          <span>Also make a push-to-talk Briefing voice channel</span>
-        </label>
+        <div className="space-y-2 sm:pt-7">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[#b98a13]"
+              checked={d.vcPtt}
+              onChange={(e) => set({ vcPtt: e.target.checked })}
+            />
+            <span>Push-to-talk in the voice channels</span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[#b98a13]"
+              checked={d.briefingChannel}
+              onChange={(e) => set({ briefingChannel: e.target.checked })}
+            />
+            <span>Also make a push-to-talk Briefing voice channel</span>
+          </label>
+        </div>
       </div>
 
       {error && <p className="text-sm text-red-400">{error}</p>}

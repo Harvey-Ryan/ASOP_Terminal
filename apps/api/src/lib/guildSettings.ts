@@ -6,7 +6,17 @@
 import { prisma } from './prisma.js';
 import { triggerBot } from './triggerBot.js';
 import { optStr, optStrArr, optBool, optNonNegInt, requireStr, ValidationError } from './validate.js';
-import { GAME_NOTICE_MAX_DAYS, gameNoticeText, hangoutStation, safeImageUrl } from '@dem/shared';
+import {
+  GAME_NOTICE_MAX_DAYS,
+  PTT_CHANNELS_MAX,
+  PTT_THRESHOLD_DEFAULT,
+  PTT_THRESHOLD_MAX,
+  PTT_THRESHOLD_MIN,
+  gameNoticeText,
+  hangoutStation,
+  parsePttChannelIds,
+  safeImageUrl,
+} from '@dem/shared';
 
 /** The server's briefing logo (v1.36.0): an uploaded image or an https link; '' or null clears it. */
 function optLogo(v: unknown): string | null {
@@ -41,6 +51,20 @@ function optHangout(v: unknown): string | null {
   const st = hangoutStation(v);
   if (!st) throw new ValidationError('Pick the hangout from the list of stations');
   return st;
+}
+
+/** People in a voice channel before it's push-to-talk (v1.84.0). */
+function optPttThreshold(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < PTT_THRESHOLD_MIN || v > PTT_THRESHOLD_MAX)
+    throw new ValidationError(`pttThreshold must be a whole number from ${PTT_THRESHOLD_MIN} to ${PTT_THRESHOLD_MAX}`);
+  return v;
+}
+
+/** The voice channels that go push-to-talk by themselves (v1.84.0): Discord ids, each once. */
+function optPttChannels(v: unknown): string[] {
+  const ids = optStrArr(v, 'pttChannelIds', PTT_CHANNELS_MAX, 30) ?? [];
+  if (ids.some((id) => !/^\d{5,25}$/.test(id))) throw new ValidationError('pttChannelIds must be Discord channel ids');
+  return [...new Set(ids)];
 }
 
 export type SettingsPatch = {
@@ -84,6 +108,10 @@ export type SettingsPatch = {
   gameNoticeUntil?: Date | null;
   gameHangout?: string | null;
   allianceTag?: string | null;
+  pttAutoEnabled?: boolean;
+  pttThreshold?: number;
+  pttChannelIds?: string[];
+  pttEventVcs?: boolean;
 };
 
 /** Validates a settings change from a request body (throws ValidationError). Unknown keys are ignored. */
@@ -157,7 +185,20 @@ export function parseSettingsPatch(raw: Record<string, unknown>): SettingsPatch 
     gameNoticeUntil: raw.gameNoticeUntil !== undefined ? optGameNoticeUntil(raw.gameNoticeUntil) : undefined,
     gameHangout: raw.gameHangout !== undefined ? optHangout(raw.gameHangout) : undefined,
     allianceTag: raw.allianceTag !== undefined ? optStr(raw.allianceTag, 'allianceTag', 4) : undefined,
+    pttAutoEnabled: raw.pttAutoEnabled !== undefined ? optBool(raw.pttAutoEnabled, 'pttAutoEnabled') : undefined,
+    pttThreshold: raw.pttThreshold !== undefined ? optPttThreshold(raw.pttThreshold) : undefined,
+    pttChannelIds: raw.pttChannelIds !== undefined ? optPttChannels(raw.pttChannelIds) : undefined,
+    pttEventVcs: raw.pttEventVcs !== undefined ? optBool(raw.pttEventVcs, 'pttEventVcs') : undefined,
   };
+}
+
+function patchTouchesPtt(patch: SettingsPatch): boolean {
+  return (
+    patch.pttAutoEnabled !== undefined ||
+    patch.pttThreshold !== undefined ||
+    patch.pttChannelIds !== undefined ||
+    patch.pttEventVcs !== undefined
+  );
 }
 
 /** Module toggles, roles, the currency label…: only the server's managers may change these. */
@@ -183,7 +224,8 @@ export function patchNeedsManager(patch: SettingsPatch): boolean {
     // Org notices for the game (v1.77.0): words every member's game shows, like Toad Uplink's /ingame.
     patch.gameNotice !== undefined ||
     patch.gameNoticeUntil !== undefined ||
-    patch.gameHangout !== undefined
+    patch.gameHangout !== undefined ||
+    patchTouchesPtt(patch) // changes channel permissions in Discord (v1.84.0)
   );
 }
 
@@ -274,6 +316,10 @@ export async function applySettingsPatch(guildId: string, patch: SettingsPatch) 
       ...(patch.gameNoticeUntil !== undefined ? { gameNoticeUntil: patch.gameNoticeUntil } : {}),
       ...(patch.gameHangout !== undefined ? { gameHangout: patch.gameHangout } : {}),
       ...(patch.allianceTag !== undefined ? { allianceTag: patch.allianceTag } : {}),
+      ...(patch.pttAutoEnabled !== undefined ? { pttAutoEnabled: patch.pttAutoEnabled } : {}),
+      ...(patch.pttThreshold !== undefined ? { pttThreshold: patch.pttThreshold } : {}),
+      ...(patch.pttChannelIds !== undefined ? { pttChannelIds: JSON.stringify(patch.pttChannelIds) } : {}),
+      ...(patch.pttEventVcs !== undefined ? { pttEventVcs: patch.pttEventVcs } : {}),
     },
     create: {
       guildId: guild.id,
@@ -317,6 +363,10 @@ export async function applySettingsPatch(guildId: string, patch: SettingsPatch) 
       gameNoticeUntil: patch.gameNoticeUntil ?? null,
       gameHangout: patch.gameHangout ?? null,
       allianceTag: patch.allianceTag ?? null,
+      pttAutoEnabled: patch.pttAutoEnabled ?? false,
+      pttThreshold: patch.pttThreshold ?? PTT_THRESHOLD_DEFAULT,
+      pttChannelIds: JSON.stringify(patch.pttChannelIds ?? []),
+      pttEventVcs: patch.pttEventVcs ?? false,
     },
   });
 
@@ -326,6 +376,8 @@ export async function applySettingsPatch(guildId: string, patch: SettingsPatch) 
   if (patch.statusChannelId !== undefined) triggerBot('/trigger/status');
   // A StarStrings channel was chosen: the bot posts the current build there now (v1.35.0).
   if (patch.starStringsChannelId) triggerBot('/trigger/starstrings');
+  // Push-to-talk settings (v1.84.0): channels that are busy right now follow at once.
+  if (patchTouchesPtt(patch)) triggerBot(`/trigger/ptt/${guildId}`);
   // A new forum channel: events still waiting for their thread get a fresh set of setup attempts (v1.11.1),
   // and so do events shared into this server whose copy has no post yet (v1.71.1).
   if (patch.forumChannelId !== undefined) {
@@ -378,6 +430,10 @@ export async function applySettingsPatch(guildId: string, patch: SettingsPatch) 
     gameNoticeUntil: s.gameNoticeUntil?.toISOString() ?? null,
     gameHangout: s.gameHangout ?? null,
     allianceTag: s.allianceTag ?? null,
+    pttAutoEnabled: s.pttAutoEnabled,
+    pttThreshold: s.pttThreshold,
+    pttChannelIds: parsePttChannelIds(s.pttChannelIds),
+    pttEventVcs: s.pttEventVcs,
   };
 }
 
