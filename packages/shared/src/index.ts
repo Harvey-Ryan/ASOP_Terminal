@@ -973,4 +973,5 @@ export * from './desktopParty.js';
 export * from './desktopOrgNotices.js';
 export * from './desktopModels.js';
 export * from './partner.js';
+export * from './connector.js';
 export * from './lootCommodities.js';

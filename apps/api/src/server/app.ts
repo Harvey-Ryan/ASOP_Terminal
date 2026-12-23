@@ -51,6 +51,7 @@ import { desktopRouter } from './routes/desktop.js';
 import { desktopLinkRouter } from './routes/desktopLink.js';
 import { glanceRouter } from './routes/desktopTabs.js';
 import { partnerApiRouter, partnerBodyErrors } from './routes/partnerApi.js';
+import { connectorPublicRouter, connectorRouter } from './routes/connector.js';
 import { partnersRouter } from './routes/partners.js';
 import { logRequest, normalizePath, deriveModule, extractGuildId, requestLoggingOn } from '../lib/requestLogger.js';
 import type { ApiResponse } from '@dem/shared';
@@ -134,6 +135,7 @@ export function createServer(): express.Express {
   // Toad Uplink's whole model list (v1.79.0) is bigger than any other body; the
   // general parser below skips a body that is already parsed.
   app.use('/api/desktop/models/list', express.json({ limit: '1mb' }));
+  app.use('/api/mcp', express.json({ limit: '512kb' })); // a whole briefing from Claude (v1.83.0)
   app.use(express.json({ limit: '100kb' }));
 
   // A refusal caused only by Discord being unreachable answers 503 "try again" (v1.11.1).
@@ -148,6 +150,10 @@ export function createServer(): express.Express {
   // Other orgs' tools, with a partner key; also before the session, so a key
   // works only here and a cookie never does. Its own per-key rate limits.
   app.use('/api/v1/partner', partnerBodyErrors, partnerApiRouter);
+
+  // ── Claude connector (v1.83.0) ─────────────────────────────────────────────
+  // Sign-in and /api/mcp with its own tokens, also before the session.
+  app.use(connectorPublicRouter);
 
   // ── Session ────────────────────────────────────────────────────────────────
 
@@ -325,6 +331,7 @@ export function createServer(): express.Express {
 
   app.use('/api/auth', authRouter);
   app.use('/api', desktopLinkRouter);
+  app.use('/api', connectorRouter);
   app.use('/api/me/glance', glanceRouter);
   app.use('/api/guilds', eventsRouter);
   app.use('/api/guilds', imagesRouter);

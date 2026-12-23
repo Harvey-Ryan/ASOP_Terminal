@@ -86,6 +86,7 @@ export const CORE = [
   'apps/api/src/lib/assert*.ts',
   'apps/api/src/lib/desktopAuth.ts',
   'apps/api/src/lib/partnerAuth.ts',
+  'apps/api/src/lib/connectorAuth.ts',
   'apps/api/src/lib/appVersion.ts',
   'apps/api/src/lib/discord-oauth.ts',
   'apps/api/src/lib/discordRest.ts',
@@ -172,6 +173,12 @@ export const SECTIONS = [
     name: 'Activity, heat maps and member map',
     owners: [],
     keywords: ['rolecall', 'heatmap', 'activity', 'orghealth', 'membermap', 'memberpin'],
+  },
+  {
+    id: 'connector',
+    name: 'Claude connector: briefings drafted from Claude',
+    owners: [],
+    keywords: ['connector', 'connectclaude', 'claudeconnections'],
   },
   {
     id: 'partners',

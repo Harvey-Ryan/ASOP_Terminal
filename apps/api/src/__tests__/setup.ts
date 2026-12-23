@@ -23,6 +23,8 @@ beforeEach(async () => {
     prisma.partnerIdempotency.deleteMany(),
     prisma.partnerCallLog.deleteMany(),
     prisma.partner.deleteMany(),
+    prisma.connectorAuth.deleteMany(),
+    prisma.connectorGrant.deleteMany(),
     prisma.desktopToken.deleteMany(),
     prisma.deviceAuthRequest.deleteMany(),
     prisma.ownedBlueprint.deleteMany(),

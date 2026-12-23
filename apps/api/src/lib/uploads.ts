@@ -10,6 +10,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
+import type { ServerImage } from '@prisma/client';
 import { prisma } from './prisma.js';
 
 export const UPLOADS_BASE = process.env['UPLOADS_DIR'] ?? path.resolve('uploads');
@@ -50,6 +51,10 @@ export async function dirUsage(dir: string): Promise<{ bytes: number; files: num
 export const guildUsage = (guildId: string) => dirUsage(guildUploadDir(guildId));
 
 export class ImageRejected extends Error {}
+/** The server's image library has no room left. */
+export class LibraryFull extends Error {}
+
+export const mbWords = (b: number) => `${(b / 1024 / 1024).toFixed(b < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 
 /**
  * Re-encodes an uploaded file as WebP next to it and removes the original.
@@ -75,6 +80,37 @@ export async function optimiseUpload(filePath: string): Promise<{ filename: stri
     console.warn('[uploads] Could not read an uploaded image:', (err as Error).message);
     throw new ImageRejected('Could not read that image. Try a PNG, JPEG, WebP or GIF.');
   }
+}
+
+/**
+ * A file already in the server's upload folder → an image in its library:
+ * shrunk and re-encoded, checked against the server's cap, added at the end.
+ * Throws ImageRejected or LibraryFull (nothing is kept then).
+ */
+export async function addServerImage(guildId: string, filePath: string): Promise<ServerImage> {
+  const saved = await optimiseUpload(filePath);
+  forgetStorageReport();
+  const cap = serverCapBytes();
+  const used = await guildUsage(guildId);
+  if (used.bytes > cap) {
+    await fs.unlink(path.join(guildUploadDir(guildId), saved.filename)).catch(() => {});
+    throw new LibraryFull(
+      `This server's image library is full (${mbWords(used.bytes - saved.bytes)} of ${mbWords(cap)} used). Delete some images to make room.`,
+    );
+  }
+  const maxRow = await prisma.serverImage.findFirst({
+    where: { guildId },
+    orderBy: { sortOrder: 'desc' },
+    select: { sortOrder: true },
+  });
+  return prisma.serverImage.create({
+    data: {
+      guildId,
+      filename: saved.filename,
+      url: `/uploads/${guildId}/${saved.filename}`,
+      sortOrder: (maxRow?.sortOrder ?? -1) + 1,
+    },
+  });
 }
 
 export interface StorageReport {

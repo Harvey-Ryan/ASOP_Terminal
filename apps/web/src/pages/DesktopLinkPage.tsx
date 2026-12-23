@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ApiError } from '@/api/client';
 import { desktopApi, type OverlayPrefs } from '@/api/desktop';
+import { ClaudeConnectionsCard } from '@/components/ClaudeConnectionsCard';
 import { useAuth } from '@/hooks/useAuth';
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -317,6 +318,7 @@ export function DesktopLinkPage() {
       </div>
       <ApproveCard />
       <DevicesCard />
+      <ClaudeConnectionsCard />
       <ActionsCard />
       <SharingCard />
       <OverlayCard />

@@ -370,6 +370,9 @@ One file per feature, by section (imported, so they load with this file).
 ### Partner API
 - Partner API for other orgs' tools (v1.80.0): @docs/features/partners/partner-api.md
 
+### Claude connector
+- Briefings drafted from Claude (v1.83.0): @docs/features/connector/claude-connector.md
+
 ### Admin
 - Uploaded images (v1.40.0): @docs/features/admin/uploaded-images.md
 - Download counts (v1.59.0): @docs/features/admin/download-counts.md

@@ -159,6 +159,14 @@
 *partner* @Harvey-Ryan
 *Partner* @Harvey-Ryan
 
+# connector: file names
+*connector* @Harvey-Ryan
+*Connector* @Harvey-Ryan
+*connectclaude* @Harvey-Ryan
+*Connectclaude* @Harvey-Ryan
+*claudeconnections* @Harvey-Ryan
+*Claudeconnections* @Harvey-Ryan
+
 # activity: file names
 *rolecall* @Harvey-Ryan
 *Rolecall* @Harvey-Ryan
@@ -242,6 +250,9 @@
 # partners: files and docs
 /docs/features/partners/** @Harvey-Ryan
 
+# connector: files and docs
+/docs/features/connector/** @Harvey-Ryan
+
 # activity: files and docs
 /docs/features/activity/** @Harvey-Ryan
 
@@ -276,6 +287,7 @@
 /apps/api/src/lib/assert*.ts @Harvey-Ryan
 /apps/api/src/lib/desktopAuth.ts @Harvey-Ryan
 /apps/api/src/lib/partnerAuth.ts @Harvey-Ryan
+/apps/api/src/lib/connectorAuth.ts @Harvey-Ryan
 /apps/api/src/lib/appVersion.ts @Harvey-Ryan
 /apps/api/src/lib/discord-oauth.ts @Harvey-Ryan
 /apps/api/src/lib/discordRest.ts @Harvey-Ryan

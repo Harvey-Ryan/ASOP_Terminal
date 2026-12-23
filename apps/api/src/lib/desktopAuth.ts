@@ -47,7 +47,7 @@ function bearer(req: Request): string | null {
 }
 
 /** A session-shaped object for the permission checks; save/regenerate do nothing. */
-function standInSession(userId: string): Request['session'] {
+export function standInSession(userId: string): Request['session'] {
   const s = {
     userId,
     save: (cb?: (err?: unknown) => void) => {
