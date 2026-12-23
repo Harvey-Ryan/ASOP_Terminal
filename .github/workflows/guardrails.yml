@@ -2,14 +2,16 @@
 # checked for scope (one section, little wiring, no core files) and for schema
 # changes that could lose data in production.
 #
-# Runs as pull_request_target, so it always uses master's copy of this file
-# and of scripts/: a pull request can't change the rules it's checked against.
-# It never runs the pull request's code; it only reads its files with git.
+# Runs as pull_request: GitHub blocks pull_request_target in public repos since
+# 2026-12-02 (every run ended in startup_failure). The rules in scripts/ still
+# come from master, and the pull request's code is never run, only read with git.
+# This file itself comes from the pull request, so look closely at any
+# contributor's change to it. No secrets here, and a read-only token.
 # Maintainer labels (`scope-override`, `schema-reviewed`) re-run it.
 name: Guardrails
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [master]
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
@@ -44,6 +46,7 @@ jobs:
       - name: One section per pull request
         run: node scripts/sections.mjs check "origin/${BASE}" pr/head
         env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           BASE: ${{ github.event.pull_request.base.ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
 

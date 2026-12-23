@@ -52,13 +52,18 @@ and are checked on every pull request to `master` (`.github/workflows/guardrails
   `which <file>` checks one file.
 - **Scope check** (`Guardrails / Scope`): one section per PR, no core files,
   wiring within its allowance, at most 30 files. The maintainer's
-  `scope-override` label accepts a PR that has to do more (most of the
-  maintainer's own feature work, schema changes, refactors).
+  `scope-override` label accepts a contributor's PR that has to do more. PRs
+  opened by a maintainer (`MAINTAINERS` in the config) always pass; what they
+  span is listed.
 - **Schema safety** (`Guardrails / Schema safety`): diffs `schema.prisma`
   with `prisma migrate diff` and fails on anything that drops or retypes data
   or would fail on a table with rows, until the `schema-reviewed` label is
   added. Production runs `db push --accept-data-loss` (see Railway), so that
-  label means "the data has been moved first".
+  label means "the data has been moved first". This one holds for the
+  maintainer's PRs too.
+- **Trigger:** Guardrails runs on `pull_request` with master's copy of
+  `scripts/`. Don't go back to `pull_request_target`: GitHub blocks it in
+  public repos (since 2026-12-02), and every run ended in `startup_failure`.
 - **A new file** gets its section from its name (keywords) or folder; a file
   no rule claims is core. Name new files after their feature, and add new
   areas to `sections.config.mjs`.
