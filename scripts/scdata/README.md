@@ -14,7 +14,7 @@ Only what changed travels: the script commits only changed files (git pushes
 only those), and the sync service downloads only the files that changed since
 the commit it holds (GitHub's compare list, then each file). It reads the whole
 tarball only on a first run, "Sync now", a failed run, rewritten history or
-more than 2,500 changed files.
+300 or more changed files (GitHub lists no more).
 
 ## Once
 

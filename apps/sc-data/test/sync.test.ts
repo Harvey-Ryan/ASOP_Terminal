@@ -9,7 +9,7 @@ import pg from 'pg';
 import tar from 'tar-stream';
 import { migrations } from '../src/migrations.js';
 import { syncRaw, syncRawChanges } from '../src/raw.js';
-import { changesFromCompare } from '../src/upstream.js';
+import { changesFromCompare, COMPARE_FILES_MAX } from '../src/upstream.js';
 
 const url = process.env['SC_DATA_TEST_DATABASE_URL'];
 
@@ -142,19 +142,19 @@ test('changed-files sync ends where a full sync of the same commit ends', { skip
   }
 });
 
+const many = (n: number) => Array.from({ length: n }, (_, i) => ({ filename: `${i}.json`, status: 'modified' }));
+
 test('compare answers: renames, removals, non-JSON, and when to fall back to the tarball', () => {
   assert.deepEqual(
-    changesFromCompare([
-      {
-        status: 'ahead',
-        files: [
-          { filename: 'a.json', status: 'modified' },
-          { filename: 'b.json', status: 'removed' },
-          { filename: 'd.json', status: 'renamed', previous_filename: 'c.json' },
-          { filename: 'notes.md', status: 'added' },
-        ],
-      },
-    ]),
+    changesFromCompare({
+      status: 'ahead',
+      files: [
+        { filename: 'a.json', status: 'modified' },
+        { filename: 'b.json', status: 'removed' },
+        { filename: 'd.json', status: 'renamed', previous_filename: 'c.json' },
+        { filename: 'notes.md', status: 'added' },
+      ],
+    }),
     [
       { path: 'a.json', kind: 'write' },
       { path: 'b.json', kind: 'remove' },
@@ -162,15 +162,15 @@ test('compare answers: renames, removals, non-JSON, and when to fall back to the
       { path: 'd.json', kind: 'write' },
     ],
   );
-  assert.equal(changesFromCompare([{ status: 'diverged', files: [] }]), null); // history rewritten
+  assert.equal(changesFromCompare({ status: 'diverged', files: [] }), null); // history rewritten
   assert.equal(
-    changesFromCompare([
-      {
-        status: 'ahead',
-        files: Array.from({ length: 3000 }, (_, i) => ({ filename: `${i}.json`, status: 'modified' })),
-      },
-    ]),
-    null,
+    changesFromCompare({ status: 'ahead', files: many(COMPARE_FILES_MAX) }),
+    null, // GitHub's list stops at 300: it may be cut off
   );
-  assert.deepEqual(changesFromCompare([{ status: 'identical', files: [] }]), []);
+  assert.equal(
+    changesFromCompare({ status: 'ahead', files: many(COMPARE_FILES_MAX - 1) })?.length,
+    COMPARE_FILES_MAX - 1,
+  );
+  assert.equal(changesFromCompare(undefined), null);
+  assert.deepEqual(changesFromCompare({ status: 'identical', files: [] }), []);
 });
