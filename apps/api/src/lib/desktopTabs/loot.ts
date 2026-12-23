@@ -14,6 +14,8 @@ import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
 import {
   EVENT_DRAFT_ROUNDS,
+  gearPickCount,
+  isCommodityItem,
   TAB_DRAFTS_MAX,
   TAB_DRAFT_ITEMS_MAX,
   TAB_LOOT_DAYS,
@@ -49,9 +51,9 @@ function jsonList(raw: string | null | undefined): string[] {
   }
 }
 
-/** Awards made so far plus skipped turns: the draft position now. */
-const positionOf = (s: { skipCount: number; items: { assignments: unknown[] }[] }) =>
-  s.items.reduce((n, i) => n + i.assignments.length, 0) + s.skipCount;
+/** Gear awards made so far plus skipped turns: the draft position now (commodity lines go out by the roll). */
+const positionOf = (s: { skipCount: number; items: { qualityLevel: number | null; assignments: unknown[] }[] }) =>
+  gearPickCount(s.items) + s.skipCount;
 
 /** The person whose turn it is in a snake draft (routes/loot.ts currentSnakePicker). */
 export function currentPicker(s: SessionWithItems): string | null {
@@ -64,7 +66,7 @@ export interface SnakeDraftState {
   picksBeforeMe: number | null;
   round: number;
   totalRounds: number;
-  /** Unassigned items, in the session's order */
+  /** Unassigned gear items, in the session's order (commodity lines go out by the roll) */
   itemsLeft: SessionWithItems['items'];
 }
 
@@ -84,8 +86,8 @@ export async function mySnakeDrafts(discordId: string): Promise<SnakeDraftState[
     if (!order.includes(discordId)) continue;
     const itemsLeft = [...session.items]
       .sort((a, b) => a.sortOrder - b.sortOrder)
-      .filter((i) => i.assignments.length === 0);
-    if (session.items.length > 0 && itemsLeft.length === 0) continue;
+      .filter((i) => i.assignments.length === 0 && !isCommodityItem(i));
+    if (session.items.some((i) => !isCommodityItem(i)) && itemsLeft.length === 0) continue;
 
     const n = order.length;
     const position = positionOf(session);
@@ -125,7 +127,7 @@ interface SessionFacts {
   draftOrder: string;
   skipCount: number;
   ownerId: string | null;
-  items: { assignments: unknown[] }[];
+  items: { qualityLevel: number | null; assignments: unknown[] }[];
 }
 
 class LootAccess {
@@ -299,7 +301,9 @@ export async function desktopLootTab(req: Request, discordId: string, now = new 
     where: { userId: discordId, assignedAt: { gte: since } },
     orderBy: [{ assignedAt: 'desc' }, { id: 'asc' }],
     take: 100,
-    include: { item: { include: { session: { include: { items: { select: { assignments: true } } } } } } },
+    include: {
+      item: { include: { session: { include: { items: { select: { qualityLevel: true, assignments: true } } } } } },
+    },
   });
   await access.loadEvents(won.map((a) => a.item.session.eventId).filter((e): e is string => !!e));
   const wins: DesktopLootWinDto[] = [];

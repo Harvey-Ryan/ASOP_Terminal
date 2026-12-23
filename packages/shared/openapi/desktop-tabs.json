@@ -1144,7 +1144,7 @@
       "post": {
         "operationId": "pickLoot",
         "summary": "W2 pick an item for myself on my snake-draft turn (approved 2026-12-03)",
-        "description": "Picks through assignDraftPick with the session row held (FOR UPDATE): the session must be an OPEN snake draft, the reader the current picker, and the item in this session and unassigned; userId is always the reader. Then the website's own follow-up runs: queue auto-picks, the turn notice, and completing the session when it is done. Refused with 409 not_your_turn (also for a closed or non-snake draft), 409 already_taken, or 404 gone. Works for event and standalone sessions.",
+        "description": "Picks through assignDraftPick with the session row held (FOR UPDATE): the session must be an OPEN snake draft, the reader the current picker, and the item in this session and unassigned; userId is always the reader. Then the website's own follow-up runs: queue auto-picks, the turn notice, and completing the session when it is done. Refused with 409 not_your_turn (also for a closed or non-snake draft), 409 already_taken (also for a commodity line: those go out by the commodity roll), or 404 gone. Works for event and standalone sessions.",
         "security": [
           {
             "desktopToken": ["loot:write"]

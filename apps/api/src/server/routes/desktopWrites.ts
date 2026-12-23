@@ -88,6 +88,8 @@ const PICK_REFUSALS: Record<DraftPickRefusal, WriteOutcome> = {
   not_your_turn: refuse(409, "It isn't your turn to pick.", 'not_your_turn'),
   not_in_session: refuse(404, "That item isn't in this draft.", 'gone'),
   already_taken: refuse(409, 'That item has already been picked.', 'already_taken'),
+  // Commodity lines go out by the commodity roll; the tab never offers them. An existing code, so the contract stays as it is.
+  commodity: refuse(409, 'Commodity lines are handed out by the commodity roll.', 'already_taken'),
 };
 
 /** The name the website would put on the award: the sign-up's (event) or the participant's (standalone). */

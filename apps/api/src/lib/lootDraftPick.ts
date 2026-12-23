@@ -10,6 +10,7 @@
 // Officers (and a standalone session's owner) don't come through here: they
 // may still hand out or reassign any item from the loot page.
 
+import { isCommodityItem } from '@dem/shared';
 import { prisma } from './prisma.js';
 
 /** Who picks at a given position of a snake draft (0-based; skips count as positions). */
@@ -21,10 +22,13 @@ export function snakePick(position: number, order: string[]): string | null {
   return round % 2 === 0 ? order[pos]! : order[n - 1 - pos]!;
 }
 
-export type DraftPickRefusal = 'not_open' | 'not_your_turn' | 'not_in_session' | 'already_taken';
+export type DraftPickRefusal = 'not_open' | 'not_your_turn' | 'not_in_session' | 'already_taken' | 'commodity';
 
 export type DraftPickResult =
-  | { ok: true; /** Awards in the session before this pick (the pick's position, without skips). */ prevCount: number }
+  | {
+      ok: true;
+      /** Gear awards in the session before this pick (the pick's position, without skips). */ prevCount: number;
+    }
   | { ok: false; reason: DraftPickRefusal };
 
 /** HTTP status and message the website routes answer for each refusal. */
@@ -33,6 +37,7 @@ export const DRAFT_PICK_REFUSALS: Record<DraftPickRefusal, { status: number; err
   not_your_turn: { status: 403, error: 'Forbidden' },
   not_in_session: { status: 404, error: 'Item not found' },
   already_taken: { status: 409, error: 'That item has already been picked' },
+  commodity: { status: 400, error: 'Commodity lines (with a QL) are handed out by the commodity roll.' },
 };
 
 /**
@@ -57,15 +62,17 @@ export async function assignDraftPick(
     }
     const items = await tx.lootItem.findMany({
       where: { sessionId },
-      select: { id: true, _count: { select: { assignments: true } } },
+      select: { id: true, qualityLevel: true, _count: { select: { assignments: true } } },
     });
-    const prevCount = items.reduce((n, i) => n + i._count.assignments, 0);
+    // Gear picks only: commodity lines go out by the commodity roll, not by turns.
+    const prevCount = items.filter((i) => !isCommodityItem(i)).reduce((n, i) => n + i._count.assignments, 0);
     const order = JSON.parse(session.draftOrder) as string[];
     if (snakePick(prevCount + session.skipCount, order) !== userId) {
       return { ok: false, reason: 'not_your_turn' } as const;
     }
     const item = items.find((i) => i.id === itemId);
     if (!item) return { ok: false, reason: 'not_in_session' } as const;
+    if (isCommodityItem(item)) return { ok: false, reason: 'commodity' } as const;
     if (item._count.assignments > 0) return { ok: false, reason: 'already_taken' } as const;
 
     const pickNumber = award.pickNumber === 'position' ? prevCount : award.pickNumber;
