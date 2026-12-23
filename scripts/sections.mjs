@@ -6,7 +6,8 @@
 //   node scripts/sections.mjs report                 # every tracked file → its section
 //   node scripts/sections.mjs which <file>…           # where the given files go
 //   node scripts/sections.mjs check <base> <head>     # scope check for the diff base...head
-//                                                     #   (labels from PR_LABELS, a JSON list)
+//                                                     #   (labels from PR_LABELS, a JSON list;
+//                                                     #   who opened it from PR_AUTHOR)
 //   node scripts/sections.mjs codeowners [--check]    # write (or verify) .github/CODEOWNERS
 //
 // The pure functions are exported for scripts/test/sections.test.mjs.
@@ -85,12 +86,16 @@ export function parseNumstat(text) {
 }
 
 /**
- * Checks one pull request's changes.
+ * Checks one pull request's changes. A maintainer's own pull request is never
+ * failed (core files and work across sections are theirs to change); what it
+ * spans is still listed.
  * @param {{ path: string, lines: number }[]} changes
  * @param {string[]} labels
- * @returns {{ ok: boolean, overridden: boolean, problems: string[], sections: string[], rows: object[] }}
+ * @param {string} author GitHub login of whoever opened it
+ * @returns {{ ok: boolean, overridden: boolean, maintainer: boolean, problems: string[], sections: string[], rows: object[] }}
  */
-export function checkScope(changes, labels = [], config = defaultConfig) {
+export function checkScope(changes, labels = [], config = defaultConfig, author = '') {
+  const maintainer = config.MAINTAINERS.some((m) => m.toLowerCase() === `@${author}`.toLowerCase());
   const overridden = labels.includes(config.LABELS.override);
   const rows = changes.map((c) => ({ ...c, ...classify(c.path, config) }));
   const sections = [...new Set(rows.filter((r) => r.kind === 'section').map((r) => r.section))];
@@ -121,7 +126,7 @@ export function checkScope(changes, labels = [], config = defaultConfig) {
   if (changes.length > config.LIMITS.maxFiles) {
     problems.push(`It changes ${changes.length} files (the limit is ${config.LIMITS.maxFiles}). Please break it up.`);
   }
-  return { ok: problems.length === 0 || overridden, overridden, problems, sections, rows };
+  return { ok: problems.length === 0 || overridden || maintainer, overridden, maintainer, problems, sections, rows };
 }
 
 /** Markdown for the check's summary page. */
@@ -138,6 +143,7 @@ export function renderSummary(result, config = defaultConfig) {
   const lines = [];
   if (result.problems.length === 0) lines.push('### ✅ Scope check passed');
   else if (result.overridden) lines.push(`### ⚠️ Scope check overridden by the \`${config.LABELS.override}\` label`);
+  else if (result.maintainer) lines.push("### ℹ️ Scope check: a maintainer's pull request, listed for information");
   else lines.push('### ❌ Scope check failed');
   if (result.problems.length) lines.push('', ...result.problems.map((p) => `- ${p}`));
   if (!result.ok) {
@@ -257,7 +263,7 @@ if (isMain) {
     } catch {
       /* none */
     }
-    const result = checkScope(changes, labels);
+    const result = checkScope(changes, labels, defaultConfig, process.env.PR_AUTHOR ?? '');
     const summary = renderSummary(result);
     console.log(summary);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);

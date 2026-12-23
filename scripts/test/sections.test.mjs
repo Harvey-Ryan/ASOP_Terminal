@@ -97,6 +97,29 @@ test('two sections, core files, big wiring and too many files each fail', () => 
   assert.equal(checkScope(many).ok, false);
 });
 
+test("a maintainer's own pull request passes, with what it spans listed; nobody else's does", () => {
+  const core = [{ path: 'package.json', lines: 2 }];
+  const mine = checkScope(core, [], undefined, 'harvey-ryan'); // GitHub logins ignore case
+  assert.equal(mine.ok, true);
+  assert.equal(mine.problems.length, 1);
+  assert.match(renderSummary(mine), /maintainer's pull request/);
+  assert.doesNotMatch(renderSummary(mine), /failed/);
+  for (const author of ['someone', '', 'Harvey-Ryan2', '@Harvey-Ryan']) {
+    assert.equal(checkScope(core, [], undefined, author).ok, false);
+  }
+});
+
+// GitHub blocks pull_request_target in public repos: with it, no check runs at all.
+test('Guardrails runs on pull_request and never checks out the pull request', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/guardrails.yml', import.meta.url), 'utf8');
+  assert.match(yml, /^ {2}pull_request:$/m);
+  assert.doesNotMatch(yml, /^ {2}pull_request_target:/m);
+  const checkouts = yml.split('actions/checkout@').slice(1);
+  assert.equal(checkouts.length, 2);
+  for (const c of checkouts)
+    assert.match(c.split('- uses:')[0], /ref: \$\{\{ github\.event\.pull_request\.base\.ref \}\}/);
+});
+
 test('the override label lets a maintainer accept it, and says so', () => {
   const r = checkScope([{ path: 'package.json', lines: 2 }], ['scope-override']);
   assert.equal(r.ok, true);
