@@ -6,7 +6,8 @@
 // - console.error / console.warn are recorded too (installed in index.ts), as
 //   most routes log their failures in catch blocks.
 // - A 5xx answered without anything recorded still leaves one row.
-// - Browsers report their errors to POST /api/client-errors (source "web").
+// - Browsers report their errors to POST /api/client-errors (source "web"),
+//   the desktop app to POST /api/desktop/errors (source "desktop").
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
@@ -80,6 +81,8 @@ const original = { error: console.error.bind(console), warn: console.warn.bind(c
 export const apiErrors = makeRecorder('api', true);
 /** Errors browsers report (POST /api/client-errors): their context comes from the report, not the request that carried it. */
 export const webErrors = makeRecorder('web', false);
+/** Errors the desktop app reports (POST /api/desktop/errors), only when the player turned reports on. */
+export const desktopErrors = makeRecorder('desktop', false);
 
 export function recordError(input: ErrorInput): void {
   apiErrors.record(input);
@@ -91,7 +94,7 @@ export function captureApiConsole(): void {
 }
 
 export async function flushErrors(): Promise<void> {
-  await Promise.all([apiErrors.flush(), webErrors.flush()]);
+  await Promise.all([apiErrors.flush(), webErrors.flush(), desktopErrors.flush()]);
 }
 
 /** First middleware: a ref per request, and the context errors are stored with. */

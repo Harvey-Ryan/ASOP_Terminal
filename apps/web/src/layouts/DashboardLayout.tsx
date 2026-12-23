@@ -144,6 +144,13 @@ function ProfileDropdown({
         >
           Notification Settings
         </Link>
+        <Link
+          to="/dashboard/link"
+          onClick={onClose}
+          className="mt-2 block text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          Desktop apps
+        </Link>
       </div>
     </div>
   );
@@ -740,6 +747,17 @@ export function DashboardLayout() {
                       >
                         <Bot className="h-4 w-4 shrink-0" />
                         {!navCollapsed && 'AI Assistant'}
+                      </NavLink>
+                    )}
+
+                    {myPerms?.partnersAvailable && (
+                      <NavLink
+                        to={`/dashboard/servers/${activeGuild!.id}/settings/partners`}
+                        title={navCollapsed ? 'Partners' : undefined}
+                        className={navCls}
+                      >
+                        <Handshake className="h-4 w-4 shrink-0" />
+                        {!navCollapsed && 'Partners'}
                       </NavLink>
                     )}
 

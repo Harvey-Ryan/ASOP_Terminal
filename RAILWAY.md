@@ -3,10 +3,10 @@
 This guide walks through deploying ASOP Terminal to [Railway](https://railway.com).
 The project splits into two Railway services:
 
-| Service | Dockerfile | Purpose |
-|---------|-----------|---------|
+| Service     | Dockerfile            | Purpose                                        |
+| ----------- | --------------------- | ---------------------------------------------- |
 | **api-web** | `apps/api/Dockerfile` | Express API + compiled React SPA (same origin) |
-| **bot** | `apps/bot/Dockerfile` | Discord bot + internal HTTP trigger server |
+| **bot**     | `apps/bot/Dockerfile` | Discord bot + internal HTTP trigger server     |
 
 Both services share the same PostgreSQL database add-on.
 
@@ -43,20 +43,20 @@ Deploy**: Restart Policy **On Failure**.
 
 ### 3b. Set environment variables
 
-| Variable | Value / notes |
-|----------|--------------|
-| `NODE_ENV` | `production` |
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `SESSION_SECRET` | Generate with `openssl rand -hex 32` — keep secret |
-| `DISCORD_CLIENT_ID` | Your Discord application's Client ID |
-| `DISCORD_CLIENT_SECRET` | Your Discord application's Client Secret |
-| `DISCORD_REDIRECT_URI` | `https://<your-api-web-domain>/api/auth/callback` |
-| `DISCORD_TOKEN` | Your Discord bot token |
-| `WEB_URL` | `https://<your-api-web-domain>` (same domain — CORS origin) |
-| `BOT_INTERNAL_URL` | `http://<bot-service-name>.railway.internal:3002` (private network) |
-| `BOT_INTERNAL_SECRET` | Any strong random string — must match the bot's value |
-| `PORT` | `3001` (or leave unset; Railway injects its own PORT) |
-| `REQUEST_LOG` | Optional. `on` records every API request for the Traffic page. Off by default since v1.21.1 (the page is hidden while off). |
+| Variable                | Value / notes                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`              | `production`                                                                                                                |
+| `DATABASE_URL`          | `${{Postgres.DATABASE_URL}}`                                                                                                |
+| `SESSION_SECRET`        | Generate with `openssl rand -hex 32` — keep secret                                                                          |
+| `DISCORD_CLIENT_ID`     | Your Discord application's Client ID                                                                                        |
+| `DISCORD_CLIENT_SECRET` | Your Discord application's Client Secret                                                                                    |
+| `DISCORD_REDIRECT_URI`  | `https://<your-api-web-domain>/api/auth/callback`                                                                           |
+| `DISCORD_TOKEN`         | Your Discord bot token                                                                                                      |
+| `WEB_URL`               | `https://<your-api-web-domain>` (same domain — CORS origin)                                                                 |
+| `BOT_INTERNAL_URL`      | `http://<bot-service-name>.railway.internal:3002` (private network)                                                         |
+| `BOT_INTERNAL_SECRET`   | Any strong random string — must match the bot's value                                                                       |
+| `PORT`                  | `3001` (or leave unset; Railway injects its own PORT)                                                                       |
+| `REQUEST_LOG`           | Optional. `on` records every API request for the Traffic page. Off by default since v1.21.1 (the page is hidden while off). |
 
 > **Note on sessions:** Sessions are backed by PostgreSQL via `connect-pg-simple` and are persistent across restarts — no Redis required.
 
@@ -67,6 +67,7 @@ In **Settings → Networking**, click **Generate Domain** to get a public HTTPS 
 ### 3d. Discord OAuth redirect URL
 
 In the [Discord Developer Portal](https://discord.com/developers/applications) → **OAuth2 → Redirects**, add:
+
 ```
 https://<your-api-web-domain>/api/auth/callback
 ```
@@ -87,24 +88,25 @@ https://<your-api-web-domain>/api/auth/callback
 ### 4a. Create the service
 
 Same as above but set:
+
 - **Dockerfile path** → `apps/bot/Dockerfile`
 
 The bot service does **not** need a public domain — it communicates with the API via Railway's private network only.
 
 ### 4b. Set environment variables
 
-| Variable | Value / notes |
-|----------|--------------|
-| `NODE_ENV` | `production` |
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `DISCORD_TOKEN` | Your Discord bot token |
-| `DISCORD_CLIENT_ID` | Your Discord application's Client ID |
-| `BOT_INTERNAL_PORT` | `3002` (default, must match what API uses) |
-| `BOT_INTERNAL_SECRET` | Same value set in the API service |
-| `WEB_URL` | `https://<your-api-web-domain>` (dashboard links in all bot embeds — required) |
-| `API_URL` | `http://<api-web-service-name>.railway.internal:3001` (internal image fetching — required) |
-| `GITHUB_TOKEN` | Optional. A read-only token for checking StarStrings releases; without it the bot uses GitHub's public limit, which is plenty |
-| `UEX_KEY` | A UEX Corp app token (uexcorp.space → My Apps) for `/price` and `/route`, sent as a Bearer token. Put it wherever the bot runs: with the main Dockerfile (bot and API in one container) that's the main ASOP service. Without it the bot calls UEX anonymously and logs a warning |
+| Variable              | Value / notes                                                                                                                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`            | `production`                                                                                                                                                                                                                                                                      |
+| `DATABASE_URL`        | `${{Postgres.DATABASE_URL}}`                                                                                                                                                                                                                                                      |
+| `DISCORD_TOKEN`       | Your Discord bot token                                                                                                                                                                                                                                                            |
+| `DISCORD_CLIENT_ID`   | Your Discord application's Client ID                                                                                                                                                                                                                                              |
+| `BOT_INTERNAL_PORT`   | `3002` (default, must match what API uses)                                                                                                                                                                                                                                        |
+| `BOT_INTERNAL_SECRET` | Same value set in the API service                                                                                                                                                                                                                                                 |
+| `WEB_URL`             | `https://<your-api-web-domain>` (dashboard links in all bot embeds — required)                                                                                                                                                                                                    |
+| `API_URL`             | `http://<api-web-service-name>.railway.internal:3001` (internal image fetching — required)                                                                                                                                                                                        |
+| `GITHUB_TOKEN`        | Optional. A read-only token for checking StarStrings releases; without it the bot uses GitHub's public limit, which is plenty                                                                                                                                                     |
+| `UEX_KEY`             | A UEX Corp app token (uexcorp.space → My Apps) for `/price` and `/route`, sent as a Bearer token. Put it wherever the bot runs: with the main Dockerfile (bot and API in one container) that's the main ASOP service. Without it the bot calls UEX anonymously and logs a warning |
 
 > **Why both URL vars?** `WEB_URL` is used throughout the bot to build clickable dashboard links in Discord embeds (event cards, tournament announcements, etc.). `API_URL` is used to fetch event images from the API service at runtime. Without these, links resolve to `localhost` and image embeds fail in production.
 
@@ -138,11 +140,12 @@ it to every service from this repo and it overrides the settings below.
    Root Directory blank.
 3. **Variables**:
 
-| Variable | Value / notes |
-|----------|--------------|
-| `RAILWAY_DOCKERFILE_PATH` | `apps/sc-data/Dockerfile` (Settings → Build then shows "Set via RAILWAY_DOCKERFILE_PATH") |
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `GITHUB_TOKEN` | Optional. Only used to read the build name of a new upstream commit |
+| Variable                  | Value / notes                                                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RAILWAY_DOCKERFILE_PATH` | `apps/sc-data/Dockerfile` (Settings → Build then shows "Set via RAILWAY_DOCKERFILE_PATH")                                                    |
+| `DATABASE_URL`            | `${{Postgres.DATABASE_URL}}`                                                                                                                 |
+| `GITHUB_TOKEN`            | Recommended. A token with no permissions: reading the build name and listing changed files use GitHub's API (60 requests an hour without it) |
+| `SC_DATA_REPO`            | Optional. Our own public fork when the wiki is behind a patch (`scripts/scdata/README.md`); set the **same value on the main service** too   |
 
 4. **Settings → Build → Watch Paths**: `/apps/sc-data/**`
 5. **Deploy the latest commit** (Ctrl+K → Deploy Latest Commit; Restart and
@@ -204,20 +207,20 @@ node dist/deploy.js
 
 This registers the following commands:
 
-| Command | Purpose |
-|---------|---------|
-| `/event` | Create and manage events |
-| `/login` | Authenticate with the web dashboard |
-| `/bid` | Place a DKP auction bid |
-| `/wallet` | View your DKP wallet |
-| `/loot` | Interact with loot drafts |
-| `/fleet` | Fleet ship lookup |
-| `/whohas` | Search member inventories for an item |
-| `/blueprint` | Crafting recipe, dismantle return and missions that reward it |
-| `/material` | Blueprints that use a crafting material |
-| `/item` | Item details or commodity prices (UEX data) |
-| `/marketplace` | Org marketplace listings |
-| `/help` | Command reference |
+| Command        | Purpose                                                       |
+| -------------- | ------------------------------------------------------------- |
+| `/event`       | Create and manage events                                      |
+| `/login`       | Authenticate with the web dashboard                           |
+| `/bid`         | Place a DKP auction bid                                       |
+| `/wallet`      | View your DKP wallet                                          |
+| `/loot`        | Interact with loot drafts                                     |
+| `/fleet`       | Fleet ship lookup                                             |
+| `/whohas`      | Search member inventories for an item                         |
+| `/blueprint`   | Crafting recipe, dismantle return and missions that reward it |
+| `/material`    | Blueprints that use a crafting material                       |
+| `/item`        | Item details or commodity prices (UEX data)                   |
+| `/marketplace` | Org marketplace listings                                      |
+| `/help`        | Command reference                                             |
 
 - Without `GUILD_ID` set → registers globally (takes ~1 hour to propagate to all servers).
 - With `GUILD_ID=<your-guild-id>` → registers to that guild instantly (good for testing).
@@ -232,22 +235,22 @@ use the [Discord Developer Portal](https://discord.com/developers/applications)
 → **OAuth2 → URL Generator** with the scopes `bot` and `applications.commands`
 and exactly these permissions (not Administrator; v1.29.0):
 
-| Permission | Why it's needed |
-|-----------|----------------|
-| `View Channels` | See the channels it posts in |
-| `Send Messages` | Post events, loot and auctions |
-| `Send Messages in Threads` | Post in event threads |
-| `Create Public Threads` | Start event and tournament posts |
-| `Manage Threads` | Rename, close and reopen event threads |
-| `Embed Links` | Show event cards |
-| `Attach Files` | Post bracket and match images |
-| `Read Message History` | Update its own posts |
-| `Manage Messages` | Pin event posts |
-| `Manage Channels` | Create and remove event voice channels (and the setup checklist's "Create it") |
-| `Manage Roles` | The loot draft picker role, and push-to-talk in briefing channels |
-| `Manage Events` | Keep Discord events in step with ASOP |
-| `Create Events` | Add events to Discord's Events list |
-| `View Audit Log` | Find who added the bot, to send them the setup link |
+| Permission                 | Why it's needed                                                                                                            |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `View Channels`            | See the channels it posts in                                                                                               |
+| `Send Messages`            | Post events, loot and auctions                                                                                             |
+| `Send Messages in Threads` | Post in event threads                                                                                                      |
+| `Create Public Threads`    | Start event and tournament posts                                                                                           |
+| `Manage Threads`           | Rename, close and reopen event threads                                                                                     |
+| `Embed Links`              | Show event cards                                                                                                           |
+| `Attach Files`             | Post bracket and match images                                                                                              |
+| `Read Message History`     | Update its own posts                                                                                                       |
+| `Manage Messages`          | Pin event posts                                                                                                            |
+| `Manage Channels`          | Create and remove event voice channels (and the setup checklist's "Create it", and the "events" forum when none is chosen) |
+| `Manage Roles`             | The loot draft picker role, and push-to-talk in briefing channels                                                          |
+| `Manage Events`            | Keep Discord events in step with ASOP                                                                                      |
+| `Create Events`            | Add events to Discord's Events list                                                                                        |
+| `View Audit Log`           | Find who added the bot, to send them the setup link                                                                        |
 
 Servers that added the bot with Administrator keep it until they re-invite.
 
@@ -300,24 +303,26 @@ The ship list for fleets (v1.32.0) is fetched from RSI's public Ship Matrix
 is needed. `FLEETYARDS_CLIENT_ID` / `FLEETYARDS_CLIENT_SECRET` are no longer
 used and can be removed.
 
-| Variable | Feature |
-|----------|---------|
-| `UEX_KEY` | UEX Corp API key for weekly commodity price sync |
-| `PUBLIC_SITE_URL` | Additional CORS origin (if the dashboard is served from a different domain) |
-| `UPLOADS_DIR` | Override the default uploads directory path |
-| `UPLOADS_SERVER_CAP_MB` | Optional. Each server's image space in MB (default 200). Uploads past it are refused with a clear message. |
-| `ROLECALL_API_URL` | RoleCall integration API base URL |
-| `ROLECALL_API_KEY` | RoleCall integration API key |
-| `ACTIVITY_SERVER_IDS` | Optional. Comma-separated Discord server ids that get Activity (RoleCall). Defaults to Fleet 919; every other server doesn't see the module. |
-| `AI_KEY_SECRET` | Needed for the AI assistant (v1.56.0). A random secret of 32+ characters (for example `openssl rand -base64 48`) that encrypts servers' AI keys. Set it on the main ASOP service (API and bot share it). Keep it only in Railway, never in the database or repo; changing or losing it makes every saved key unreadable (admins then add their keys again). Without it, keys can't be saved. |
-| `AI_SERVER_IDS` | Optional. Comma-separated Discord server ids offered the AI assistant, or `*` for every server. Defaults to Fleet 919. |
-| `PLATFORM_ADMIN_DISCORD_IDS` | Comma-separated Discord user ids of the platform admins (the admin panel at `/dashboard/admin`, roadmap board, game-data re-sync, data reviewers). No default since v1.59.2: unset means nobody can open the admin panel, and the API logs a warning at start-up. |
+| Variable                     | Feature                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UEX_KEY`                    | UEX Corp API key for weekly commodity price sync                                                                                                                                                                                                                                                                                                                                             |
+| `PUBLIC_SITE_URL`            | Additional CORS origin (if the dashboard is served from a different domain)                                                                                                                                                                                                                                                                                                                  |
+| `UPLOADS_DIR`                | Override the default uploads directory path                                                                                                                                                                                                                                                                                                                                                  |
+| `UPLOADS_SERVER_CAP_MB`      | Optional. Each server's image space in MB (default 200). Uploads past it are refused with a clear message.                                                                                                                                                                                                                                                                                   |
+| `ROLECALL_API_URL`           | RoleCall integration API base URL                                                                                                                                                                                                                                                                                                                                                            |
+| `ROLECALL_API_KEY`           | RoleCall integration API key                                                                                                                                                                                                                                                                                                                                                                 |
+| `ACTIVITY_SERVER_IDS`        | Optional. Comma-separated Discord server ids that get Activity (RoleCall). Defaults to Fleet 919; every other server doesn't see the module.                                                                                                                                                                                                                                                 |
+| `AI_KEY_SECRET`              | Needed for the AI assistant (v1.56.0). A random secret of 32+ characters (for example `openssl rand -base64 48`) that encrypts servers' AI keys. Set it on the main ASOP service (API and bot share it). Keep it only in Railway, never in the database or repo; changing or losing it makes every saved key unreadable (admins then add their keys again). Without it, keys can't be saved. |
+| `PARTNER_API_ENABLED`        | Optional. `on` switches on the Partner API (v1.80.0, `/api/v1/partner`, docs/features/partners/partner-api.md): other orgs' tools with keys from a server's admins, the change feed and webhook deliveries. Off (unset), the API and the Partners admin routes answer 404. Webhook secrets are encrypted with `AI_KEY_SECRET`, so a webhook needs that set too.                              |
+| `AI_SERVER_IDS`              | Optional. Comma-separated Discord server ids offered the AI assistant, or `*` for every server. Defaults to Fleet 919.                                                                                                                                                                                                                                                                       |
+| `PLATFORM_ADMIN_DISCORD_IDS` | Comma-separated Discord user ids of the platform admins (the admin panel at `/dashboard/admin`, roadmap board, game-data re-sync, data reviewers). No default since v1.59.2: unset means nobody can open the admin panel, and the API logs a warning at start-up.                                                                                                                            |
 
 ---
 
 ## Environment variable summary
 
 ### API + Web service
+
 ```
 NODE_ENV=production
 DATABASE_URL=${{Postgres.DATABASE_URL}}
@@ -332,6 +337,7 @@ BOT_INTERNAL_SECRET=<shared-secret>
 ```
 
 ### Bot service
+
 ```
 NODE_ENV=production
 DATABASE_URL=${{Postgres.DATABASE_URL}}
@@ -342,4 +348,3 @@ BOT_INTERNAL_SECRET=<shared-secret>
 WEB_URL=https://<domain>
 API_URL=http://<api-web-service>.railway.internal:3001
 ```
-

@@ -15,7 +15,7 @@
   for the head commit and compares it with `scdata_raw.state`, downloading and
   writing nothing; a moved head is synced by the next scheduled run anyway.
   "Full re-sync" queues a forced run (`sync_request`); `DELETE
-  /api/game-data/sync` cancels it before it starts.
+/api/game-data/sync` cancels it before it starts.
 - The older `Sc*` Prisma tables (a copy of scunpacked in `public`) were
   removed from `schema.prisma` after v1.11.2, so `db push` dropped them. Don't
   bring them back; read `scdata`.
@@ -24,3 +24,12 @@
   Blueprints and Crafting Calculator pages (via `GET /api/game-data/crafting`,
   built by `packages/shared/src/crafting.ts`). The frozen JSON snapshot
   (`packages/shared/src/Filtered Data/`) is gone; don't bring it back.
+- Our own data (v1.81.0): when the wiki is behind a patch, `SC_DATA_REPO`
+  (on the sc-data and the main service) points at our public fork of
+  scunpacked-data, filled from a PC with the game by
+  `scripts/scdata/update-scdata.ps1` (unp4k v5.0.5 + octfx/scdatadumper, the
+  wiki's own tools; only changed files committed, the build as the commit
+  message). The worker downloads only the files changed since the commit it
+  holds (`changedFiles` / `syncRawChanges`), and the whole tarball only on a
+  first run, "Sync now", rewritten history or 300 or more files (GitHub lists no more). Setup:
+  `scripts/scdata/README.md`.

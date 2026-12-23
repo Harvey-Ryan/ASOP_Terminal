@@ -4,9 +4,10 @@
 //   1. apply schema migrations
 //   2. ask GitHub for the upstream head commit (one tiny request)
 //   3. if it matches what we hold: log "no_change" and exit
-//   4. otherwise, in ONE transaction: stream the tarball, write changed files to
-//      scdata_raw.file, delete files gone upstream, rebuild the clean scdata.*
-//      tables, record the new commit. Any failure rolls all of it back, so the
+//   4. otherwise, in ONE transaction: get the new files (only the ones that
+//      changed since the commit we hold when GitHub can list them, else the
+//      whole tarball), write changed files to scdata_raw.file, delete files
+//      gone upstream, rebuild the clean scdata.* tables, record the new commit. Any failure rolls all of it back, so the
 //      app only ever sees a complete build.
 //
 // Env:
@@ -14,7 +15,7 @@
 //   SC_DATA_REPO              default StarCitizenWiki/scunpacked-data
 //   SC_DATA_BRANCH            default master
 //   GITHUB_TOKEN              optional, raises the GitHub API limit for commit details
-//   SC_DATA_FORCE=1           re-check every file even if the head commit is unchanged
+//   SC_DATA_FORCE=1           re-check every file (whole tarball) even if the head commit is unchanged
 //                             (a "Sync now" request from the web app does the same)
 //   SC_DATA_ALLOW_MASS_DELETE=1  allow removing >25% of files in one run
 //   SC_DATA_TARBALL_FILE      testing: read this local .tar.gz instead of downloading
@@ -22,8 +23,8 @@
 
 import pg from 'pg';
 import { migrations } from './migrations.js';
-import { getHeadCommit, getCommitInfo, openTarball, type UpstreamConfig } from './upstream.js';
-import { syncRaw } from './raw.js';
+import { changedFiles, fetchFile, getHeadCommit, getCommitInfo, openTarball, type UpstreamConfig } from './upstream.js';
+import { syncRaw, syncRawChanges } from './raw.js';
 import { rebuildClean, unmappedPaths } from './clean.js';
 
 const LOCK_KEY = 0x5c_da7a; // arbitrary; one worker at a time across all replicas
@@ -164,10 +165,21 @@ async function main(): Promise<number> {
       await client.query('SET LOCAL statement_timeout = 0');
 
       log(`Syncing ${info.build ?? head.slice(0, 12)}…`);
-      const tarball = await openTarball(cfg, head, process.env['SC_DATA_TARBALL_FILE']);
-      const raw = await syncRaw(client, tarball, head, {
-        allowMassDelete: process.env['SC_DATA_ALLOW_MASS_DELETE'] === '1',
-      });
+      const allowMassDelete = process.env['SC_DATA_ALLOW_MASS_DELETE'] === '1';
+      // Only the files that changed since the commit we hold, when GitHub can list
+      // them; a forced or first run, or a list GitHub can't give, reads everything.
+      const changes =
+        !forced && state?.commit && !process.env['SC_DATA_TARBALL_FILE']
+          ? await changedFiles(cfg, state.commit, head)
+          : null;
+      let raw;
+      if (changes) {
+        log(`Downloading only the ${changes.length} file(s) that changed since ${state!.commit!.slice(0, 12)}`);
+        raw = await syncRawChanges(client, changes, (path) => fetchFile(cfg, head, path), head, { allowMassDelete });
+      } else {
+        const tarball = await openTarball(cfg, head, process.env['SC_DATA_TARBALL_FILE']);
+        raw = await syncRaw(client, tarball, head, { allowMassDelete });
+      }
       log(
         `Raw: ${raw.seen} files seen, ${raw.added} added, ${raw.changed} changed, ${raw.removed} removed, ${raw.invalid.length} invalid`,
       );

@@ -32,6 +32,7 @@ const StandaloneLootSessionPage = lazyPage(
 const ModuleEventBotPage = lazyPage(() => import('./pages/settings/ModuleEventBotPage'), 'ModuleEventBotPage');
 const BotSettingsPage = lazyPage(() => import('./pages/settings/BotSettingsPage'), 'BotSettingsPage');
 const AssistantSettingsPage = lazyPage(() => import('./pages/settings/AssistantSettingsPage'), 'AssistantSettingsPage');
+const PartnersSettingsPage = lazyPage(() => import('./pages/settings/PartnersSettingsPage'), 'PartnersSettingsPage');
 const PermissionsPage = lazyPage(() => import('./pages/settings/PermissionsPage'), 'PermissionsPage');
 const DkpSettingsPage = lazyPage(() => import('./pages/settings/DkpSettingsPage'), 'DkpSettingsPage');
 const GameDataPage = lazyPage(() => import('./pages/settings/GameDataPage'), 'GameDataPage');
@@ -66,6 +67,7 @@ const TournamentSettingsPage = lazyPage(
 );
 const KanbanPage = lazyPage(() => import('./pages/KanbanPage'), 'KanbanPage');
 const NotificationSettingsPage = lazyPage(() => import('./pages/NotificationSettingsPage'), 'NotificationSettingsPage');
+const DesktopLinkPage = lazyPage(() => import('./pages/DesktopLinkPage'), 'DesktopLinkPage');
 // TrafficPage (pages/TrafficPage.tsx) is unrouted while request logging is off (v1.21.1).
 const TournamentPage = lazyPage(() => import('./pages/TournamentPage'), 'TournamentPage');
 const FleetSettingsPage = lazyPage(() => import('./pages/settings/FleetSettingsPage'), 'FleetSettingsPage');
@@ -258,6 +260,7 @@ export default function App() {
             />
             <Route path="servers/:guildId/settings/bot" element={<BotSettingsPage />} />
             <Route path="servers/:guildId/settings/assistant" element={<AssistantSettingsPage />} />
+            <Route path="servers/:guildId/settings/partners" element={<PartnersSettingsPage />} />
             <Route path="servers/:guildId/settings/allies" element={<AlliesPage />} />
             <Route path="servers/:guildId/settings/game-data" element={<GameDataPage />} />
             <Route path="servers/:guildId/settings/sc-data" element={<ScDataPage />} />
@@ -488,6 +491,8 @@ export default function App() {
               <Route path="feed" element={<AdminFeedPage />} />
             </Route>
             <Route path="settings/notifications" element={<NotificationSettingsPage />} />
+            {/* Desktop link (v1.66.0): approve a desktop app's sign-in code, signed-in apps, overlay alerts. */}
+            <Route path="link" element={<DesktopLinkPage />} />
           </Route>
 
           {/* The bare domain → dashboard (ProtectedRoute sends signed-out people to /login) */}

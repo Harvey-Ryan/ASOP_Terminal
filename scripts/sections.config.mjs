@@ -84,6 +84,8 @@ export const CORE = [
   'apps/api/src/server/routes/auth.ts',
   'apps/api/src/server/routes/live.ts',
   'apps/api/src/lib/assert*.ts',
+  'apps/api/src/lib/desktopAuth.ts',
+  'apps/api/src/lib/partnerAuth.ts',
   'apps/api/src/lib/appVersion.ts',
   'apps/api/src/lib/discord-oauth.ts',
   'apps/api/src/lib/discordRest.ts',
@@ -147,6 +149,12 @@ export const CORE = [
  */
 export const SECTIONS = [
   {
+    id: 'desktop',
+    name: 'Desktop apps: device link, owned blueprints and overlay alerts',
+    owners: [],
+    keywords: ['desktop', 'overlayalert', 'ownedblueprint'],
+  },
+  {
     id: 'assistant',
     name: 'AI assistant',
     owners: [],
@@ -164,6 +172,12 @@ export const SECTIONS = [
     name: 'Activity, heat maps and member map',
     owners: [],
     keywords: ['rolecall', 'heatmap', 'activity', 'orghealth', 'membermap', 'memberpin'],
+  },
+  {
+    id: 'partners',
+    name: "Partner API: other orgs' tools, keys, shared events and proposals",
+    owners: [],
+    keywords: ['partner'],
   },
   {
     id: 'allies',

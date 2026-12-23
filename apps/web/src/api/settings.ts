@@ -55,6 +55,10 @@ export interface GuildSettingsData {
   /** Logo for briefings (v1.36.0) */
   logoUrl: string | null;
   allianceTag: string | null;
+  /** Org notice for the game's main menu and the org's hangout (v1.77.0) */
+  gameNotice: string | null;
+  gameNoticeUntil: string | null;
+  gameHangout: string | null;
 }
 
 export interface GuildMyPermissions {
@@ -75,10 +79,14 @@ export interface GuildMyPermissions {
   /** Activity (RoleCall) exists for this server at all (v1.25.0) */
   activityAvailable?: boolean;
   activityHeatmapPublic: boolean;
+  /** "Hide tournament ELO" is on: no ratings anywhere (the API refuses them, v1.70.0) */
+  tournamentHideElo?: boolean;
   tournamentsEnabled: boolean;
   jobsEnabled: boolean;
   /** The AI assistant is offered to this server (v1.56.0 rollout); its settings are for server admins */
   assistantAvailable?: boolean;
+  /** The Partner API is on (v1.80.0): the Partners page (server admins) and the event's Partners row */
+  partnersAvailable?: boolean;
   /** Modules a platform admin hid for every server (v1.28.0); their *Enabled flags are already false */
   hiddenModules?: ModuleSetting[];
   rsiOrgRequired: boolean;

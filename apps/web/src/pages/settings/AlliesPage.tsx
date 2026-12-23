@@ -570,8 +570,8 @@ export function AlliesPage() {
           <p className="text-xs text-muted-foreground pb-1">
             <b>Their events</b>: with <i>Approve each</i>, an event an ally shares waits for a server manager to accept
             it (on your Events page, or in your ally notices channel). <i>Post automatically</i> posts it in your server
-            straight away. Removing an ally withdraws invitations still waiting; events already accepted stay until they
-            end.
+            straight away. Removing an ally withdraws invitations still waiting and takes each org out of the other's
+            upcoming shared events; events already under way keep them.
           </p>
         )}
         {d.allies.length === 0

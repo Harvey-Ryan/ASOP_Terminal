@@ -31,6 +31,7 @@ import {
   type DiscordRoleInfo,
   type SetupChecklistDto,
   type SetupDiscord,
+  partnerApiOn,
 } from '@dem/shared';
 
 export const settingsRouter = Router();
@@ -96,9 +97,12 @@ settingsRouter.get('/:guildId/my-permissions', requireAuth, async (req, res) => 
         activityEnabled: activityAvailable(guildId) && on('activityEnabled'),
         activityAvailable: activityAvailable(guildId) && !hidden.has('activityEnabled'),
         activityHeatmapPublic: s?.activityHeatmapPublic ?? true,
+        tournamentHideElo: s?.tournamentHideElo ?? false,
         tournamentsEnabled: on('tournamentsEnabled'),
         jobsEnabled: on('jobsEnabled'),
         assistantAvailable: assistantAvailable(guildId),
+        // Partner API (v1.80.0): the Partners page and the event's Partners row; their routes check managers/creators.
+        partnersAvailable: partnerApiOn(process.env),
         hiddenModules: [...hidden],
         rsiOrgRequired: orgRequired,
         rsiVerified,
@@ -269,6 +273,9 @@ settingsRouter.get('/:guildId/settings', requireAuth, async (req, res) => {
         lootDefaultMethod: s?.lootDefaultMethod ?? 'RANDOM_ROLL',
         rsiOrgTag: s?.rsiOrgTag ?? null,
         logoUrl: s?.logoUrl ?? null,
+        gameNotice: s?.gameNotice ?? null,
+        gameNoticeUntil: s?.gameNoticeUntil?.toISOString() ?? null,
+        gameHangout: s?.gameHangout ?? null,
         allianceTag: s?.allianceTag ?? null,
       },
     } satisfies ApiResponse);

@@ -42,6 +42,22 @@ test('the first frame in our code is used, without line numbers or build hashes'
   );
 });
 
+test('a Python traceback (the desktop app) is grouped by its innermost app frame', () => {
+  const tb = [
+    'Traceback (most recent call last):',
+    '  File "src\\gui\\main_window.py", line 120, in on_sync',
+    '  File "src\\utils\\asop_link.py", line 88, in request_json',
+    '  File "C:\\Python311\\Lib\\json\\decoder.py", line 355, in raw_decode',
+    '  File "C:\\x\\site-packages\\PyQt6\\y.py", line 3, in z',
+    'ValueError: x',
+  ].join('\n');
+  assert.equal(firstAppFrame(tb), 'request_json@asop_link');
+  assert.equal(
+    errorFingerprint('desktop', 'x', tb),
+    errorFingerprint('desktop', 'x', tb.replace('line 88', 'line 91')),
+  );
+});
+
 test('secrets are removed before anything is stored', () => {
   // A made-up token in Discord's shape, built here so no token-like string sits in the repo.
   const fakeToken = ['A'.repeat(24), 'B'.repeat(6), 'C'.repeat(27)].join('.');

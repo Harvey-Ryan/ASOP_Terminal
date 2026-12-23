@@ -15,7 +15,7 @@ import {
 } from '../../lib/waitlist.js';
 import { hasAnyRole } from '../../lib/memberRoles.js';
 import { getGuildMember } from '../../lib/discordRest.js';
-import { createPlannedShares, notAllyError, notifyShare, planEventShares } from '../../lib/allyShares.js';
+import { createPlannedShares, endShare, notAllyError, notifyShare, planEventShares } from '../../lib/allyShares.js';
 import { ValidationError, requireStr, optStr, optEnum, optStrArr } from '../../lib/validate.js';
 import { applyTemplateToNewEvent } from '../../lib/eventTemplates.js';
 import type {
@@ -36,9 +36,12 @@ import {
   ROLE_SIGNUP_MESSAGES,
   WAITLIST_MESSAGES,
   canComment,
+  canReinvite,
   findRole,
+  isEndedShare,
   roleKeyOf,
   serverLabel,
+  shareEndRefusalMessage,
   waitlistProblem,
 } from '@dem/shared';
 
@@ -460,7 +463,8 @@ async function withServerTags(dto: EventDto): Promise<EventDto> {
   return { ...dto, serverTags };
 }
 
-eventsRouter.put('/:guildId/events/:eventId/rsvp', requireAuth, async (req, res) => {
+/** Shared with the desktop app's Events tab (routes/desktopEvents.ts, v1.68.0). */
+export const putRsvp: RequestHandler = async (req, res) => {
   const ctx = await signupContext(req, res);
   if (!ctx) return;
   const { guildId, eventId, dbUser, displayName } = ctx;
@@ -509,11 +513,13 @@ eventsRouter.put('/:guildId/events/:eventId/rsvp', requireAuth, async (req, res)
   triggerBot(`/trigger/rsvp/${eventId}`);
 
   res.json({ success: true, data: await eventDto(eventId) } satisfies ApiResponse<EventDto>);
-});
+};
+eventsRouter.put('/:guildId/events/:eventId/rsvp', requireAuth, putRsvp);
 
 // ── DELETE /api/guilds/:guildId/events/:eventId/rsvp ─────────────────────────
 
-eventsRouter.delete('/:guildId/events/:eventId/rsvp', requireAuth, async (req, res) => {
+/** Shared with the desktop app's Events tab (routes/desktopEvents.ts, v1.68.0). */
+export const deleteRsvp: RequestHandler = async (req, res) => {
   const { guildId, eventId } = req.params as { guildId: string; eventId: string };
 
   if (!(await assertEventViewer(req, guildId))) {
@@ -555,14 +561,16 @@ eventsRouter.delete('/:guildId/events/:eventId/rsvp', requireAuth, async (req, r
     include: { rsvps: true, waitlist: WAITLIST_ORDER, comments: COMMENT_ORDER },
   });
   res.json({ success: true, data: toDto(updated) } satisfies ApiResponse<EventDto>);
-});
+};
+eventsRouter.delete('/:guildId/events/:eventId/rsvp', requireAuth, deleteRsvp);
 
 // ── PUT / DELETE /api/guilds/:guildId/events/:eventId/waitlist (v1.14.0) ─────
 // Wait for a slot in a full role, keeping your current one. Joining puts you on
 // the roster (Unassigned) if you weren't; one line at a time per event, so
 // waiting for another role moves you to the back of that one.
 
-eventsRouter.put('/:guildId/events/:eventId/waitlist', requireAuth, async (req, res) => {
+/** Shared with the desktop app's Events tab (routes/desktopEvents.ts, v1.68.0). */
+export const putWaitlist: RequestHandler = async (req, res) => {
   const ctx = await signupContext(req, res);
   if (!ctx) return;
   const { guildId, eventId, dbUser, displayName } = ctx;
@@ -600,15 +608,18 @@ eventsRouter.put('/:guildId/events/:eventId/waitlist', requireAuth, async (req, 
   if (result.joined) triggerBot(`/trigger/rsvp-join/${eventId}/${userId}`);
   triggerBot(`/trigger/rsvp/${eventId}`);
   res.json({ success: true, data: await eventDto(eventId) } satisfies ApiResponse<EventDto>);
-});
+};
+eventsRouter.put('/:guildId/events/:eventId/waitlist', requireAuth, putWaitlist);
 
-eventsRouter.delete('/:guildId/events/:eventId/waitlist', requireAuth, async (req, res) => {
+/** Shared with the desktop app's Events tab (routes/desktopEvents.ts, v1.68.0). */
+export const deleteWaitlist: RequestHandler = async (req, res) => {
   const ctx = await signupContext(req, res);
   if (!ctx) return;
   await prisma.eventWaitlist.deleteMany({ where: { eventId: ctx.eventId, userId: ctx.dbUser.discordId } });
   triggerBot(`/trigger/rsvp/${ctx.eventId}`);
   res.json({ success: true, data: await eventDto(ctx.eventId) } satisfies ApiResponse<EventDto>);
-});
+};
+eventsRouter.delete('/:guildId/events/:eventId/waitlist', requireAuth, deleteWaitlist);
 
 // ── PATCH /api/guilds/:guildId/events/:eventId ───────────────────────────────
 
@@ -1235,7 +1246,8 @@ function toDto(event: EventWithRsvpsAndShares | EventWithRsvps): EventDto {
     confirmedAttendees: event.confirmedAttendees ? (JSON.parse(event.confirmedAttendees) as string[]) : null,
     botCleanedUp: event.botCleanedUp,
     poll: event.pollData ? (JSON.parse(event.pollData) as EventPoll) : null,
-    shares: withShares.guildShares ? withShares.guildShares.map(toShareDto) : [],
+    // Shares that ended (an ally left or was removed, v1.71.0) are hidden: the ally is back in the picker.
+    shares: withShares.guildShares ? withShares.guildShares.filter((s) => !isEndedShare(s.status)).map(toShareDto) : [],
   };
 }
 
@@ -1310,7 +1322,8 @@ eventsRouter.post(
     }
 
     if (existing) {
-      // They declined this event before: ask again, even if they post automatically.
+      // They declined this event before, or left it or were removed (v1.71.0): ask
+      // again, even if they post automatically.
       const again = await prisma.eventGuildShare.update({
         where: { id: existing.id },
         data: {
@@ -1341,7 +1354,8 @@ eventsRouter.post(
 );
 
 // DELETE /api/guilds/:guildId/events/:eventId/shares/:shareId
-// Host cancels a pending invitation, or stops sharing with a server that accepted.
+// Host cancels a pending invitation, or removes a server that accepted (v1.71.0:
+// only before the event starts; its sign-ups come off the roster).
 eventsRouter.delete(
   '/:guildId/events/:eventId/shares/:shareId',
   requireAuth,
@@ -1360,34 +1374,43 @@ eventsRouter.delete(
     }
 
     const share = await prisma.eventGuildShare.findFirst({ where: { id: shareId, eventId } });
-    if (!share) {
+    // An ended share is the hidden "ask again" marker: it stays (re-invite from the picker).
+    if (!share || isEndedShare(share.status)) {
       res.status(404).json({ success: false, error: 'Share not found' } satisfies ApiResponse);
       return;
     }
 
     if (share.status === 'ACCEPTED') {
-      // Soft-revoke: keep the record so the bot trigger can look up the guild for cleanup.
-      // The DECLINED status immediately removes the guild's read access (GET queries filter
-      // on status: ACCEPTED). The bot will archive their thread and delete their scheduled event.
-      await prisma.eventGuildShare.update({
-        where: { id: shareId },
-        data: { status: 'DECLINED', respondedAt: new Date() },
-      });
-      triggerBot(`/trigger/share-revoked/${shareId}`);
-    } else {
-      // PENDING or DECLINED — no Discord artifacts exist yet; hard delete is safe.
-      const gone = await prisma.eventGuildShare.deleteMany({ where: { id: shareId, status: share.status } });
-      if (gone.count === 0) {
-        res.status(409).json({
+      // Removed (v1.71.0): the row stays as REMOVED, which ends the server's access at
+      // once (reads filter on ACCEPTED) and makes a later invitation wait for Accept.
+      // Its sign-ups come off the roster; the bot archives their thread, deletes their
+      // Discord event, DMs the people taken off and tells the ally.
+      const r = await endShare(shareId, 'removed', await sessionDiscordId(req));
+      if (!r.ok) {
+        res.status(r.refusal === 'not-found' ? 404 : 409).json({
           success: false,
-          error: 'That invite was just answered. Refresh and try again.',
+          error: r.refusal === 'not-found' ? 'Share not found' : shareEndRefusalMessage(r.refusal, 'removed'),
         } satisfies ApiResponse);
         return;
       }
-      if (share.status === 'PENDING') {
-        const host = await prisma.guild.findUnique({ where: { guildId }, select: { id: true } });
-        if (host) notifyShare('withdrawn', share, host.id, await sessionDiscordId(req));
-      }
+      res.json({ success: true, data: { removedCount: r.removedCount } } satisfies ApiResponse<{
+        removedCount: number;
+      }>);
+      return;
+    }
+
+    // PENDING or DECLINED — no Discord artifacts exist yet; hard delete is safe.
+    const gone = await prisma.eventGuildShare.deleteMany({ where: { id: shareId, status: share.status } });
+    if (gone.count === 0) {
+      res.status(409).json({
+        success: false,
+        error: 'That invite was just answered. Refresh and try again.',
+      } satisfies ApiResponse);
+      return;
+    }
+    if (share.status === 'PENDING') {
+      const host = await prisma.guild.findUnique({ where: { guildId }, select: { id: true } });
+      if (host) notifyShare('withdrawn', share, host.id, await sessionDiscordId(req));
     }
 
     res.json({ success: true } satisfies ApiResponse);
@@ -1395,7 +1418,7 @@ eventsRouter.delete(
 );
 
 // PATCH /api/guilds/:guildId/events/:eventId/shares/:shareId/reinvite
-// Host invites an ally that declined this event again.
+// Host invites an ally that declined this event again (or left it, or was removed).
 eventsRouter.patch(
   '/:guildId/events/:eventId/shares/:shareId/reinvite',
   requireAuth,
@@ -1418,7 +1441,7 @@ eventsRouter.patch(
       res.status(404).json({ success: false, error: 'Share not found' } satisfies ApiResponse);
       return;
     }
-    if (share.status !== 'DECLINED') {
+    if (!canReinvite(share.status)) {
       res.status(409).json({ success: false, error: 'Can only re-invite a declined share' } satisfies ApiResponse);
       return;
     }
@@ -1450,6 +1473,42 @@ eventsRouter.patch(
     notifyShare('pending', updated, host.id, null);
 
     res.json({ success: true, data: toShareDto(updated) } satisfies ApiResponse<EventGuildShareDto>);
+  }),
+);
+
+// POST /api/guilds/:guildId/events/:eventId/shares/leave
+// The receiving server leaves an event it accepted (v1.71.0): same people who can
+// answer invitations, only before the event starts. Its sign-ups come off the
+// roster, the bot takes the event out of its Discord and tells the host.
+eventsRouter.post(
+  '/:guildId/events/:eventId/shares/leave',
+  requireAuth,
+  shareRoute(async (req, res) => {
+    const { guildId, eventId } = req.params as { guildId: string; eventId: string };
+
+    if (!(await assertGuildManager(req, guildId))) {
+      res.status(403).json({ success: false, error: 'Forbidden' } satisfies ApiResponse);
+      return;
+    }
+
+    const guild = await prisma.guild.findUnique({ where: { guildId }, select: { id: true } });
+    const share = guild
+      ? await prisma.eventGuildShare.findUnique({ where: { eventId_guildId: { eventId, guildId: guild.id } } })
+      : null;
+    if (!share) {
+      res.status(404).json({ success: false, error: 'Event not found' } satisfies ApiResponse);
+      return;
+    }
+
+    const r = await endShare(share.id, 'left', await sessionDiscordId(req));
+    if (!r.ok) {
+      res.status(r.refusal === 'not-found' ? 404 : 409).json({
+        success: false,
+        error: r.refusal === 'not-found' ? 'Event not found' : shareEndRefusalMessage(r.refusal, 'left'),
+      } satisfies ApiResponse);
+      return;
+    }
+    res.json({ success: true, data: { removedCount: r.removedCount } } satisfies ApiResponse<{ removedCount: number }>);
   }),
 );
 

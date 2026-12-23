@@ -47,7 +47,7 @@ import { handleActionButton } from './services/assistantActions.js';
 import { joinRoster, setRosterRole, leaveRoster, notifyThreadJoin } from './services/rsvpService.js';
 import { clickWaitlist } from './services/waitlistService.js';
 import { clickJob } from './services/jobService.js';
-import { endEvent, scheduleRosterRefresh } from './services/eventService.js';
+import { endEvent, forgetDeletedEventPost, scheduleRosterRefresh } from './services/eventService.js';
 import { postMatchAnnouncement, updateRegistrationEmbed, recordMatchForfeit } from './services/tournamentService.js';
 
 interface Command {
@@ -196,6 +196,17 @@ client.on(Events.GuildDelete, async (guild) => {
     })
     .catch((err) => console.error('[bot] Admin log (left) failed:', err));
   void adminFeedTick();
+});
+
+// ── Event post deleted in Discord (v1.71.0) ───────────────────────────────────
+// The raw packet, because discord.js only reports deleted threads it has cached,
+// and an upcoming event's post is often archived (not cached) after a restart.
+
+client.on(Events.Raw, (packet: { t?: string; d?: { id?: string } }) => {
+  if (packet.t !== 'THREAD_DELETE' || !packet.d?.id) return;
+  forgetDeletedEventPost(packet.d.id).catch((err) =>
+    console.error('[bot] Forgetting a deleted event post failed:', err),
+  );
 });
 
 // ── Exchange member-active lifecycle ──────────────────────────────────────────

@@ -155,6 +155,10 @@
 *jointops* @Harvey-Ryan
 *Jointops* @Harvey-Ryan
 
+# partners: file names
+*partner* @Harvey-Ryan
+*Partner* @Harvey-Ryan
+
 # activity: file names
 *rolecall* @Harvey-Ryan
 *Rolecall* @Harvey-Ryan
@@ -182,6 +186,14 @@
 *Assistant* @Harvey-Ryan
 *aikeys* @Harvey-Ryan
 *Aikeys* @Harvey-Ryan
+
+# desktop: file names
+*desktop* @Harvey-Ryan
+*Desktop* @Harvey-Ryan
+*overlayalert* @Harvey-Ryan
+*Overlayalert* @Harvey-Ryan
+*ownedblueprint* @Harvey-Ryan
+*Ownedblueprint* @Harvey-Ryan
 
 # admin: files and docs
 /apps/web/src/pages/admin/AdminActivityPage.tsx @Harvey-Ryan
@@ -227,6 +239,9 @@
 # allies: files and docs
 /docs/features/allies/** @Harvey-Ryan
 
+# partners: files and docs
+/docs/features/partners/** @Harvey-Ryan
+
 # activity: files and docs
 /docs/features/activity/** @Harvey-Ryan
 
@@ -236,6 +251,9 @@
 
 # assistant: files and docs
 /docs/features/assistant/** @Harvey-Ryan
+
+# desktop: files and docs
+/docs/features/desktop/** @Harvey-Ryan
 
 # core (maintainers only)
 /*.* @Harvey-Ryan
@@ -256,6 +274,8 @@
 /apps/api/src/server/routes/auth.ts @Harvey-Ryan
 /apps/api/src/server/routes/live.ts @Harvey-Ryan
 /apps/api/src/lib/assert*.ts @Harvey-Ryan
+/apps/api/src/lib/desktopAuth.ts @Harvey-Ryan
+/apps/api/src/lib/partnerAuth.ts @Harvey-Ryan
 /apps/api/src/lib/appVersion.ts @Harvey-Ryan
 /apps/api/src/lib/discord-oauth.ts @Harvey-Ryan
 /apps/api/src/lib/discordRest.ts @Harvey-Ryan

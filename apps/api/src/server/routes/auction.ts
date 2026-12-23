@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { prisma } from '../../lib/prisma.js';
 import { assertGuildManager } from '../../lib/assertGuildManager.js';
+import { assertEventViewer } from '../../lib/assertEventViewer.js';
 import { assertModuleEnabled } from '../../lib/assertModuleEnabled.js';
 import { triggerBot } from '../../lib/triggerBot.js';
 import { ValidationError, requireStr, optStr, optPosInt } from '../../lib/validate.js';
@@ -127,6 +128,12 @@ auctionRouter.get('/:guildId/auctions', requireAuth, async (req, res) => {
   const { guildId } = req.params as { guildId: string };
   if (!(await assertModuleEnabled(guildId, 'dkpEnabled'))) {
     res.status(403).json({ success: false, error: 'DKP module is disabled' } satisfies ApiResponse);
+    return;
+  }
+  // The server's own people only (the v1.21.1 rule): previously anyone signed
+  // in could read any server's auctions, bidders and bids included.
+  if (!(await assertEventViewer(req, guildId))) {
+    res.status(403).json({ success: false, error: 'Forbidden' } satisfies ApiResponse);
     return;
   }
 
@@ -256,6 +263,10 @@ auctionRouter.post('/:guildId/auctions/:auctionId/bid', requireAuth, async (req,
   const dbUser = await prisma.user.findUnique({ where: { id: req.session.userId } });
   if (!dbUser) {
     res.status(401).json({ success: false, error: 'Unauthorized' } satisfies ApiResponse);
+    return;
+  }
+  if (!(await assertModuleEnabled(guildId, 'dkpEnabled')) || !(await assertEventViewer(req, guildId))) {
+    res.status(403).json({ success: false, error: 'Forbidden' } satisfies ApiResponse);
     return;
   }
 

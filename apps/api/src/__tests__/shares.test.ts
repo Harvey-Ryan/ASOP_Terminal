@@ -102,6 +102,13 @@ async function triggered(path: string) {
 }
 const settle = () => new Promise((r) => setTimeout(r, 150));
 
+/** The body of the bot's /trigger/share-revoked for `shareId` (v1.71.0: how the share ended). */
+async function revokedFor(shareId: string) {
+  const path = `/trigger/share-revoked/${shareId}`;
+  if (!(await triggered(path))) throw new Error(`no ${path}; got ${received.map((r) => r.path).join(', ')}`);
+  return [...received].reverse().find((r) => r.path === path)!.body;
+}
+
 // ── Creating an event ──────────────────────────────────────────────────────────
 
 describe('creating an event shared with allies', () => {
@@ -366,7 +373,7 @@ describe('answering an invitation', () => {
 });
 
 describe('ending an alliance', () => {
-  it('withdraws waiting invitations both ways; accepted and declined shares stay', async () => {
+  it('withdraws waiting invitations both ways and ends accepted ones of upcoming events; declined shares stay', async () => {
     const a = await org('Alpha');
     const b = await org('Bravo');
     const c = await org('Charlie');
@@ -386,7 +393,10 @@ describe('ending an alliance', () => {
     expect(await shareOf(e1.id, b)).toBeNull();
     expect(await shareOf(e2.id, a)).toBeNull();
     expect((await shareOf(e1.id, c))!.status).toBe('PENDING'); // Charlie is still an ally
-    expect((await shareOf(e3.id, b))!.status).toBe('ACCEPTED'); // stays until the event ends
+    // v1.71.0: Alpha (the host) ended the alliance, so Bravo is removed from Alpha's upcoming event.
+    const ended = (await shareOf(e3.id, b))!;
+    expect(ended.status).toBe('REMOVED');
+    expect(await revokedFor(ended.id)).toMatchObject({ end: 'removed', alliance: true, actorUserId: a.user.discordId });
     expect((await shareOf(e4.id, b))!.status).toBe('DECLINED');
     expect(await noticeFor('withdrawn', gone1.id)).toMatchObject({
       hostGuildId: a.guild.id,
@@ -399,12 +409,182 @@ describe('ending an alliance', () => {
     });
   });
 
+  it("the side that ended it leaves the other side's events; events under way keep their allies", async () => {
+    const a = await org('Alpha');
+    const b = await org('Bravo');
+    const ab = await ally(a, b, { autoY: true });
+    const upcoming = (await newEvent(a, { directGuildIds: [b.guild.guildId] }).expect(201)).body.data;
+    const live = (await newEvent(a, { directGuildIds: [b.guild.guildId] }).expect(201)).body.data;
+    await prisma.event.update({ where: { id: live.id }, data: { status: 'ACTIVE' } });
+    await b.agent.delete(`${b.allies}/${ab.id}`).expect(200);
+    const left = (await shareOf(upcoming.id, b))!;
+    expect(left.status).toBe('LEFT');
+    expect(await revokedFor(left.id)).toMatchObject({ end: 'left', alliance: true, actorUserId: b.user.discordId });
+    expect((await shareOf(live.id, b))!.status).toBe('ACCEPTED');
+  });
+
   it('after that, the old ally can no longer be invited', async () => {
     const a = await org('Alpha');
     const b = await org('Bravo');
     const ab = await ally(a, b);
     await a.agent.delete(`${a.allies}/${ab.id}`).expect(200);
     await newEvent(a, { directGuildIds: [b.guild.guildId] }).expect(403);
+  });
+});
+
+// ── Removing an ally, leaving (v1.71.0) ────────────────────────────────────────
+
+describe('removing an ally and leaving', () => {
+  const PILOT = { id: 'p', name: 'Pilot', count: 1 };
+
+  /**
+   * Alpha hosts an event (one Pilot slot) that Bravo accepted. Signed up: a Bravo
+   * pilot and a Bravo member from Bravo's server, an Alpha member from Alpha's
+   * (waiting for Pilot), and a voice-channel join with no server (counts as the host).
+   */
+  async function sharedOp(extra: Record<string, unknown> = {}) {
+    const a = await org('Alpha');
+    const b = await org('Bravo');
+    await ally(a, b, { autoY: true });
+    const ev = (await newEvent(a, { directGuildIds: [b.guild.guildId], roles: [PILOT], ...extra }).expect(201)).body
+      .data;
+    const share = (await shareOf(ev.id, b))!;
+    expect(share.status).toBe('ACCEPTED');
+    const A1 = `a1-${share.id}`,
+      B1 = `b1-${share.id}`,
+      B2 = `b2-${share.id}`,
+      VC = `vc-${share.id}`;
+    await prisma.eventRsvp.createMany({
+      data: [
+        { eventId: ev.id, userId: B1, username: 'Bravo pilot', role: 'p', guildId: b.guild.guildId },
+        { eventId: ev.id, userId: B2, username: 'Bravo member', role: null, guildId: b.guild.guildId },
+        { eventId: ev.id, userId: A1, username: 'Alpha member', role: null, guildId: a.guild.guildId },
+        { eventId: ev.id, userId: VC, username: 'Voice join', role: null, guildId: null },
+      ],
+    });
+    await prisma.eventWaitlist.create({ data: { eventId: ev.id, userId: A1, role: 'p', guildId: a.guild.guildId } });
+    received = [];
+    return { a, b, ev, share, A1, B1, B2, VC };
+  }
+  const roster = async (eventId: string) =>
+    (await prisma.eventRsvp.findMany({ where: { eventId }, orderBy: { userId: 'asc' } })).map((r) => [
+      r.userId,
+      r.role,
+    ]);
+
+  it("the host removes an ally: its sign-ups come off, the waitlist moves up, it's hidden and can't see the event", async () => {
+    const { a, b, ev, share, A1, B1, B2, VC } = await sharedOp();
+    const res = await a.agent.delete(`${a.events}/${ev.id}/shares/${share.id}`).expect(200);
+    expect(res.body.data).toEqual({ removedCount: 2 });
+
+    const row = await prisma.eventGuildShare.findUniqueOrThrow({ where: { id: share.id } });
+    expect(row.status).toBe('REMOVED');
+    expect(row.respondedBy).toBe(a.user.discordId);
+    expect(await roster(ev.id)).toEqual(
+      [
+        [A1, 'p'], // moved off the waitlist into Bravo's pilot slot
+        [VC, null],
+      ].sort(),
+    );
+    expect(await prisma.eventWaitlist.count({ where: { eventId: ev.id } })).toBe(0);
+
+    const body = await revokedFor(share.id);
+    expect(body).toMatchObject({ end: 'removed', alliance: false, actorUserId: a.user.discordId, removedCount: 2 });
+    expect([...(body['removedUserIds'] as string[])].sort()).toEqual([B1, B2].sort());
+    expect(await triggered(`/trigger/waitlist-moved/${ev.id}`)).toBe(true);
+
+    // Hidden from the host's list (back in the picker), and gone for Bravo.
+    const hostView = (await a.agent.get(`${a.events}/${ev.id}`).expect(200)).body.data;
+    expect(hostView.shares).toEqual([]);
+    expect(hostView.serverTags).toBeUndefined();
+    await b.agent.get(`${b.events}/${ev.id}`).expect(404);
+    // Removing again: the hidden marker isn't a share to remove.
+    await a.agent.delete(`${a.events}/${ev.id}/shares/${share.id}`).expect(404);
+  });
+
+  it('the ally leaves: same clean-up, and the host is told', async () => {
+    const { a, b, ev, share, B1, B2 } = await sharedOp();
+    const res = await b.agent.post(`${b.events}/${ev.id}/shares/leave`).expect(200);
+    expect(res.body.data).toEqual({ removedCount: 2 });
+    const row = await prisma.eventGuildShare.findUniqueOrThrow({ where: { id: share.id } });
+    expect(row.status).toBe('LEFT');
+    expect(row.respondedBy).toBe(b.user.discordId);
+    const body = await revokedFor(share.id);
+    expect(body).toMatchObject({ end: 'left', alliance: false, actorUserId: b.user.discordId, removedCount: 2 });
+    expect([...(body['removedUserIds'] as string[])].sort()).toEqual([B1, B2].sort());
+    expect((await a.agent.get(`${a.events}/${ev.id}`).expect(200)).body.data.shares).toEqual([]);
+    const bravoUpcoming = (await b.agent.get(b.events).expect(200)).body.data as { id: string }[];
+    expect(bravoUpcoming.some((e) => e.id === ev.id)).toBe(false);
+    // Leaving twice: nothing left to leave.
+    await b.agent.post(`${b.events}/${ev.id}/shares/leave`).expect(409);
+  });
+
+  it('only before the event starts', async () => {
+    for (const change of [{ status: 'ACTIVE' }, { startTime: new Date(Date.now() - 60_000) }, { status: 'ENDED' }]) {
+      const { a, b, ev, share } = await sharedOp();
+      await prisma.event.update({ where: { id: ev.id }, data: change });
+      const r1 = await a.agent.delete(`${a.events}/${ev.id}/shares/${share.id}`).expect(409);
+      expect(r1.body.error).toMatch(/already started/);
+      const r2 = await b.agent.post(`${b.events}/${ev.id}/shares/leave`).expect(409);
+      expect(r2.body.error).toMatch(/already started/);
+      expect((await prisma.eventGuildShare.findUniqueOrThrow({ where: { id: share.id } })).status).toBe('ACCEPTED');
+      expect(await prisma.eventRsvp.count({ where: { eventId: ev.id } })).toBe(4);
+    }
+  });
+
+  it("only the host's event creators remove; only the ally's managers leave", async () => {
+    const { a, b, ev, share } = await sharedOp();
+    await b.agent.delete(`${a.events}/${ev.id}/shares/${share.id}`).expect(403);
+    await b.agent.delete(`${b.events}/${ev.id}/shares/${share.id}`).expect(404); // not Bravo's event
+    await a.agent.post(`${b.events}/${ev.id}/shares/leave`).expect(403);
+    await a.agent.post(`${a.events}/${ev.id}/shares/leave`).expect(404); // the host has no share to leave
+    const stranger = await org('Stranger');
+    await stranger.agent.post(`${stranger.events}/${ev.id}/shares/leave`).expect(404);
+    await request(app).post(`${b.events}/${ev.id}/shares/leave`).expect(401);
+    expect((await prisma.eventGuildShare.findUniqueOrThrow({ where: { id: share.id } })).status).toBe('ACCEPTED');
+  });
+
+  it('inviting again always waits for Accept, even from an ally that posts automatically', async () => {
+    for (const how of ['left', 'removed'] as const) {
+      const { a, b, ev, share } = await sharedOp();
+      if (how === 'left') await b.agent.post(`${b.events}/${ev.id}/shares/leave`).expect(200);
+      else await a.agent.delete(`${a.events}/${ev.id}/shares/${share.id}`).expect(200);
+      // Back in the picker: the event no longer lists them.
+      expect((await a.agent.get(`${a.events}/${ev.id}`).expect(200)).body.data.shares).toEqual([]);
+      const again = (
+        await a.agent
+          .post(`${a.events}/${ev.id}/shares/direct`)
+          .send({ targetDiscordGuildId: b.guild.guildId })
+          .expect(201)
+      ).body.data;
+      expect(again).toMatchObject({ id: share.id, status: 'PENDING', autoAccepted: false });
+      await noticeFor('pending', share.id);
+      expect(received.some((r) => r.path === `/trigger/share-accepted/${share.id}`)).toBe(false);
+      // Accepting brings them back.
+      await b.agent.patch(`${b.events}/${ev.id}/shares/respond`).send({ action: 'accept' }).expect(200);
+      expect((await a.agent.get(`${a.events}/${ev.id}`).expect(200)).body.data.shares).toMatchObject([
+        { status: 'ACCEPTED' },
+      ]);
+    }
+  });
+
+  it('the re-invite route also takes a server that left', async () => {
+    const { a, b, ev, share } = await sharedOp();
+    await b.agent.post(`${b.events}/${ev.id}/shares/leave`).expect(200);
+    const again = (await a.agent.patch(`${a.events}/${ev.id}/shares/${share.id}/reinvite`).expect(200)).body.data;
+    expect(again).toMatchObject({ status: 'PENDING', autoAccepted: false });
+  });
+
+  it('pending invitations are still withdrawn the old way', async () => {
+    const a = await org('Alpha');
+    const b = await org('Bravo');
+    await ally(a, b);
+    const ev = (await newEvent(a, { directGuildIds: [b.guild.guildId] }).expect(201)).body.data;
+    const share = (await shareOf(ev.id, b))!;
+    await b.agent.post(`${b.events}/${ev.id}/shares/leave`).expect(409); // not accepted: decline it instead
+    await a.agent.delete(`${a.events}/${ev.id}/shares/${share.id}`).expect(200);
+    expect(await shareOf(ev.id, b)).toBeNull();
+    await noticeFor('withdrawn', share.id);
   });
 });
 

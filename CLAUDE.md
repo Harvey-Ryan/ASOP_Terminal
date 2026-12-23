@@ -317,12 +317,14 @@ One file per feature, by section (imported, so they load with this file).
 - After-action notes (v1.19.0): @docs/features/events/after-action.md
 - Mission briefings (v1.36.0): @docs/features/events/briefings.md
 - Event templates (v1.41.0): @docs/features/events/templates.md
+- The event forum, made when missing (v1.71.0, allies' copies v1.71.1): @docs/features/events/event-forum.md
 
 ### Loot
 - Loot results and the event thread (v1.22.0): @docs/features/loot/loot-results.md
 
 ### Allies
 - Joint ops: server tags (v1.20.0): @docs/features/allies/joint-ops-tags.md
+- Removing an ally, leaving a shared event (v1.71.0): @docs/features/allies/remove-and-leave.md
 
 ### Members
 - Member history (v1.18.0): @docs/features/members/member-history.md
@@ -350,6 +352,18 @@ One file per feature, by section (imported, so they load with this file).
 
 ### AI assistant
 - AI assistant (v1.56.0): @docs/features/assistant/assistant.md
+
+### Desktop apps
+- Desktop link (v1.66.0): @docs/features/desktop/desktop-link.md
+- Overlay Events tab (v1.68.0): @docs/features/desktop/overlay-events.md
+- Home panels: loot, who's in game (v1.69.0): @docs/features/desktop/home-panels.md
+- Help calls (v1.74.0): @docs/features/desktop/help-calls.md
+- Parties (v1.75.0): @docs/features/desktop/parties.md
+- Org notices for the game (v1.77.0): @docs/features/desktop/org-notices.md
+- Toad Uplink's 3D models (v1.78.0, uploads v1.79.0): @docs/features/desktop/models.md
+
+### Partner API
+- Partner API for other orgs' tools (v1.80.0): @docs/features/partners/partner-api.md
 
 ### Admin
 - Uploaded images (v1.40.0): @docs/features/admin/uploaded-images.md

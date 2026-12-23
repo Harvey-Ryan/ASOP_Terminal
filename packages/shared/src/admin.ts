@@ -69,6 +69,26 @@ export const DOWNLOAD_CHART_DAYS = 30;
 /** A moment's UTC day, as stored: "2026-11-20". */
 export const utcDay = (d: Date): string => d.toISOString().slice(0, 10);
 
+/** GET /api/admin/weapon-audit (v1.63.0): the last ship weapons check, run on every game-data build. */
+export interface AdminWeaponAuditDto {
+  build: string | null;
+  commit: string;
+  /** When the ship data was built (ISO). */
+  checkedAt: string;
+  /** Ships checked. */
+  ships: number;
+  /**
+   * Only ships with something to look at; empty = all agree. Issues of
+   * severity `check` (v1.64.1) agree with the files but rest on a gap in
+   * them; only `problem` issues go to the admin feed.
+   */
+  problems: {
+    className: string;
+    name: string;
+    issues: { kind: string; severity?: 'problem' | 'check'; where: string; detail: string }[];
+  }[];
+}
+
 export interface AdminDownloadsDto {
   item: DownloadItem;
   /** Today (UTC), the last 7 and 30 days (today included), and everything counted */
@@ -175,7 +195,7 @@ export interface ErrorDetailDto {
   recent: ErrorEventDto[];
 }
 
-export const ERROR_SOURCES: readonly ErrorSource[] = ['api', 'bot', 'web', 'sc-data'];
+export const ERROR_SOURCES: readonly ErrorSource[] = ['api', 'bot', 'web', 'sc-data', 'desktop'];
 
 /** What the browser sends to POST /api/client-errors. */
 export interface ClientErrorReport {
@@ -368,4 +388,7 @@ export const ADMIN_LOG_KINDS: Record<string, string> = {
   'corrections.reverted': 'Correction reverted',
   'corrections.recheck': 'Correction needs a re-check (new game build)',
   'corrections.retired': 'Correction retired (fixed in the game files)',
+  'gametools.weapons': 'Ship weapons disagree with the game files (or agree again)',
+  'models.list': "Toad Uplink's model list replaced (by an uploader)",
+  'setup.forum': 'Event forum made or picked by the bot (none was chosen)',
 };

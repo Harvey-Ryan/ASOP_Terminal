@@ -100,7 +100,7 @@ test('a fresh server: everything to do, in plain words', () => {
   );
   assert.ok(steps.every((s) => !s.done));
   assert.deepEqual(setupProblems(steps).slice(0, 1), [
-    "Choose an event forum: Events aren't posted in Discord without it.",
+    'Choose an event forum: Without one, the bot makes an "events" forum for your next event.',
   ]);
   assert.ok(!steps.some((s) => s.key === 'timezone')); // everyone sees their own time zone (v1.21.2)
   assert.ok(!steps.some((s) => s.key === 'loot')); // optional: event loot posts in the event's thread (v1.22.0)

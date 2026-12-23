@@ -32,6 +32,9 @@ import {
   planShares,
   roleKeyOf,
   roleSignupProblem,
+  shareEndDecision,
+  shareEndRefusalMessage,
+  signUpCount,
   type EventRole,
 } from '@dem/shared';
 import { prisma } from '../db.js';
@@ -49,11 +52,14 @@ import {
   syncDiscordEvent,
 } from './eventService.js';
 import { handleShareNotice } from './shareNoticeService.js';
+import { endShareFromDiscord } from './allyShareEndService.js';
 
 export interface ActionContext {
   guild: Guild;
   member: GuildMember;
   userId: string;
+  /** The event whose Discord thread the question was asked in (v1.65.0): changes default to it. */
+  threadEventId?: string | null;
   /** The change this question prepared (one per question). */
   prepared: PreparedAction | null;
 }
@@ -81,6 +87,7 @@ const parseRoles = (json: string): EventRole[] => {
   }
 };
 const OPEN = ['PENDING', 'ACTIVE'];
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 // ── Who and where ────────────────────────────────────────────────────────────
 
@@ -131,15 +138,15 @@ export async function isEventOfficer(
 /**
  * The open event a name means: this server's own (`own`) or any it can see.
  * The soonest match; the others are named so the model can ask which.
+ * No name in an event's thread means that thread's event (v1.65.0).
  */
 async function findOpenEvent(
-  guildId: string,
+  ctx: ActionContext,
   name: string,
   own: boolean,
 ): Promise<{ event: Event | null; others: string[] }> {
-  if (!name) return { event: null, others: [] };
+  const guildId = ctx.guild.id;
   const where: Prisma.EventWhereInput = {
-    name: { contains: name, mode: 'insensitive' },
     status: { in: OPEN },
     ...(own
       ? { guildId }
@@ -151,14 +158,24 @@ async function findOpenEvent(
           ],
         }),
   };
-  const found = await prisma.event.findMany({ where, orderBy: { startTime: 'asc' }, take: 4 });
+  if (!name) {
+    if (!ctx.threadEventId) return { event: null, others: [] };
+    return { event: await prisma.event.findFirst({ where: { ...where, id: ctx.threadEventId } }), others: [] };
+  }
+  const found = await prisma.event.findMany({
+    where: { ...where, name: { contains: name, mode: 'insensitive' } },
+    orderBy: { startTime: 'asc' },
+    take: 4,
+  });
   const exact = found.find((e) => e.name.toLowerCase() === name.toLowerCase());
   const event = exact ?? found[0] ?? null;
   return { event, others: found.filter((e) => e !== event).map((e) => `${e.name} (${ts(e.startTime, 'f')})`) };
 }
 
 const notFound = (name: string, own: boolean) =>
-  `No upcoming event matching "${name}"${own ? ' hosted by this server' : ''}. Nothing was prepared.`;
+  name
+    ? `No upcoming event matching "${name}"${own ? ' hosted by this server' : ''}. Nothing was prepared.`
+    : `Which event? Ask them for its name (or to ask in the event's thread)${own ? '; it must be hosted by this server' : ''}. Nothing was prepared.`;
 
 function prepare(ctx: ActionContext, preview: string, run: () => Promise<string>): string {
   if (ctx.prepared) return 'Only one change per question. Nothing more was prepared.';
@@ -179,7 +196,7 @@ function prepare(ctx: ActionContext, preview: string, run: () => Promise<string>
 async function signUp(ctx: ActionContext, args: Record<string, unknown>): Promise<string> {
   if (!(await eventBotOn(ctx.guild.id))) return 'Events are switched off in this server.';
   const name = str(args['event']);
-  const { event, others } = await findOpenEvent(ctx.guild.id, name, false);
+  const { event, others } = await findOpenEvent(ctx, name, false);
   if (!event) return notFound(name, false);
   const roles = parseRoles(event.roles);
   const roleName = str(args['role'], 100);
@@ -239,7 +256,7 @@ async function signUp(ctx: ActionContext, args: Record<string, unknown>): Promis
 
 async function leaveEvent(ctx: ActionContext, args: Record<string, unknown>): Promise<string> {
   const name = str(args['event']);
-  const { event } = await findOpenEvent(ctx.guild.id, name, false);
+  const { event } = await findOpenEvent(ctx, name, false);
   if (!event) return notFound(name, false);
   const on = await prisma.eventRsvp.findUnique({
     where: { eventId_userId: { eventId: event.id, userId: ctx.userId } },
@@ -344,7 +361,7 @@ async function createEvent(ctx: ActionContext, args: Record<string, unknown>): P
 
 async function editEvent(ctx: ActionContext, args: Record<string, unknown>): Promise<string> {
   const q = str(args['event']);
-  const { event } = await findOpenEvent(ctx.guild.id, q, true);
+  const { event } = await findOpenEvent(ctx, q, true);
   if (!event) return notFound(q, true);
   if (!(await isEventOfficer(ctx.member, event))) return NOT_OFFICER;
   const changes: string[] = [];
@@ -397,7 +414,7 @@ async function editEvent(ctx: ActionContext, args: Record<string, unknown>): Pro
 
 async function cancelOne(ctx: ActionContext, args: Record<string, unknown>): Promise<string> {
   const q = str(args['event']);
-  const { event } = await findOpenEvent(ctx.guild.id, q, true);
+  const { event } = await findOpenEvent(ctx, q, true);
   if (!event) return notFound(q, true);
   if (!(await isEventOfficer(ctx.member, event))) return NOT_OFFICER;
   if (event.status !== 'PENDING')
@@ -426,8 +443,9 @@ async function cancelOne(ctx: ActionContext, args: Record<string, unknown>): Pro
 }
 
 async function shareEvent(ctx: ActionContext, args: Record<string, unknown>): Promise<string> {
+  if (args['stop'] === true) return stopSharing(ctx, args);
   const q = str(args['event']);
-  const { event } = await findOpenEvent(ctx.guild.id, q, true);
+  const { event } = await findOpenEvent(ctx, q, true);
   if (!event) return notFound(q, true);
   if (!(await isEventOfficer(ctx.member, event))) return NOT_OFFICER;
   const host = await prisma.guild.findUnique({ where: { guildId: ctx.guild.id }, select: { id: true } });
@@ -506,6 +524,93 @@ async function shareEvent(ctx: ActionContext, args: Record<string, unknown>): Pr
         ? `✅ **${event.name}** is shared with **${ally.name}**.`
         : `✅ **${ally.name}** has been invited to **${event.name}**.`;
     },
+  );
+}
+
+/**
+ * `share_event` with `stop` (v1.71.0): on this server's own event, the host removes
+ * the ally (event creators, as on the website); on an event an ally shared with
+ * this server, this server leaves it (server managers, who answer invitations).
+ * Only before the event starts; sign-ups from the ally's server come off the roster.
+ */
+async function stopSharing(ctx: ActionContext, args: Record<string, unknown>): Promise<string> {
+  const q = str(args['event']);
+  const { event } = await findOpenEvent(ctx, q, false);
+  if (!event) return notFound(q, false);
+  const here = await prisma.guild.findUnique({ where: { guildId: ctx.guild.id }, select: { id: true, name: true } });
+  if (!here) return 'This server is not set up on ASOP yet.';
+  const now = new Date();
+
+  if (event.guildId !== ctx.guild.id) {
+    // An ally's event shared with this server: this server leaves it.
+    if (!isServerManager(ctx.member))
+      return 'Only server managers (Manage Server) can take this server out of a shared event. Nothing was prepared.';
+    const share = await prisma.eventGuildShare.findUnique({
+      where: { eventId_guildId: { eventId: event.id, guildId: here.id } },
+    });
+    const d = share ? shareEndDecision(share, event, now) : null;
+    if (!share || !d) return `${event.name} isn't shared with this server. Nothing was prepared.`;
+    if (!d.ok) return `${shareEndRefusalMessage(d.refusal, 'left')} Nothing was prepared.`;
+    const hostName =
+      (await prisma.guild.findUnique({ where: { guildId: event.guildId }, select: { name: true } }))?.name ??
+      'the host';
+    const fromHere = await prisma.eventRsvp.count({ where: { eventId: event.id, guildId: ctx.guild.id } });
+    return prepare(
+      ctx,
+      `Take **${here.name}** out of **${event.name}** (${ts(event.startTime)}), hosted by **${hostName}**${event.recurType ? ', and its later repeats' : ''}. Sign-ups made from this server come off the roster (${fromHere} now; each person gets a DM) and the event leaves this server's Discord. ${hostName} can invite this server again later.`,
+      async () => {
+        if (!isServerManager(ctx.member)) return '⚠️ You no longer manage this server.';
+        const r = await endShareFromDiscord(share.id, 'left', ctx.userId);
+        if (!r.ok)
+          return r.refusal === 'not-found'
+            ? 'That event is no longer shared with this server.'
+            : shareEndRefusalMessage(r.refusal, 'left');
+        return `✅ **${here.name}** left **${event.name}**. ${cap(signUpCount(r.removedCount))} taken off the roster.`;
+      },
+    );
+  }
+
+  // This server's own event: remove an ally from it.
+  if (!(await isEventOfficer(ctx.member, event))) return NOT_OFFICER;
+  const shares = await prisma.eventGuildShare.findMany({
+    where: { eventId: event.id, status: 'ACCEPTED' },
+    include: {
+      guild: { select: { id: true, guildId: true, name: true, settings: { select: { allianceTag: true } } } },
+    },
+  });
+  if (!shares.length) return `${event.name} isn't shared with any ally right now. Nothing was prepared.`;
+  const a = str(args['ally'], 100).toLowerCase();
+  if (!a)
+    return `Which ally? ${event.name} is shared with ${shares.map((s) => s.guild.name).join(', ')}. Nothing was prepared.`;
+  const share =
+    shares.find((s) => s.guild.name.toLowerCase() === a || s.guild.settings?.allianceTag?.toLowerCase() === a) ??
+    shares.find((s) => s.guild.name.toLowerCase().includes(a));
+  if (!share)
+    return `${event.name} isn't shared with "${args['ally']}". It's shared with ${shares.map((s) => s.guild.name).join(', ')}. Nothing was prepared.`;
+  const d = shareEndDecision(share, event, now);
+  if (!d.ok) return `${shareEndRefusalMessage(d.refusal, 'removed')} Nothing was prepared.`;
+  const fromThem = await prisma.eventRsvp.count({ where: { eventId: event.id, guildId: share.guild.guildId } });
+  return prepare(
+    ctx,
+    `Remove **${share.guild.name}** from **${event.name}** (${ts(event.startTime)})${event.recurType ? ' and its later repeats' : ''}. Sign-ups made from their server come off the roster (${fromThem} now; each person gets a DM) and the event leaves their Discord. You can invite them again later; they'd have to accept.`,
+    async () => {
+      const current = await prisma.event.findUnique({ where: { id: event.id } });
+      if (!current) return 'That event no longer exists.';
+      if (!(await isEventOfficer(ctx.member, current))) return '⚠️ You no longer have event-creator rights here.';
+      const r = await endShareFromDiscord(share.id, 'removed', ctx.userId);
+      if (!r.ok)
+        return r.refusal === 'not-found'
+          ? `${share.guild.name} is no longer taking part in that event.`
+          : shareEndRefusalMessage(r.refusal, 'removed');
+      return `✅ **${share.guild.name}** was removed from **${event.name}**. ${cap(signUpCount(r.removedCount))} taken off the roster.`;
+    },
+  );
+}
+
+/** Server managers: the people who answer shared-event invitations (shareNoticeService's buttons). */
+function isServerManager(member: GuildMember): boolean {
+  return (
+    member.permissions.has(PermissionFlagsBits.ManageGuild) || member.permissions.has(PermissionFlagsBits.Administrator)
   );
 }
 

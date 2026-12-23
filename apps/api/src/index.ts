@@ -10,6 +10,9 @@ import { linkInventoryOnStartup } from './lib/catalog.js';
 import { repairTournamentSignups } from './lib/tournamentRepair.js';
 import { prisma } from './lib/prisma.js';
 import { apiHeartbeat, captureApiConsole, flushErrors, pruneOldErrors } from './lib/errorLog.js';
+import { partnerApiOn } from '@dem/shared';
+import { startPartnerChangeFeed } from './lib/partnerChanges.js';
+import { startPartnerWebhooks } from './lib/partnerWebhooks.js';
 
 // Errors and warnings logged from here on are also stored for the admin panel (v1.13.0).
 captureApiConsole();
@@ -57,6 +60,13 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 }
 
 const app = createServer();
+
+// ── Partner API (v1.80.0) ─────────────────────────────────────────────────────
+// The change feed (from live notices) and webhook deliveries, only when it's on.
+if (partnerApiOn(process.env)) {
+  startPartnerChangeFeed();
+  startPartnerWebhooks();
+}
 
 // ── UEX Corp weekly sync ───────────────────────────────────────────────────────
 // Runs at 03:00 UTC every Monday. Skips automatically if the last successful

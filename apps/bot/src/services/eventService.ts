@@ -17,8 +17,9 @@ import { client } from '../client.js';
 import { buildRosterEmbed, buildRoleButtons, buildPostEventEmbed } from '../utils/embeds.js';
 import { WAITLIST_ORDER } from './waitlistService.js';
 import { getGuildDkpLabel } from '../utils/dkpLabel.js';
-import type { EventPoll, EventRole } from '@dem/shared';
+import type { EventPoll, EventRole, ShareEndedPayload } from '@dem/shared';
 import {
+  CREATABLE_CHANNELS,
   nextOccurrence,
   isRecurType,
   isValidTimeZone,
@@ -28,7 +29,8 @@ import {
   remapBriefingRoles,
   sanitizeBriefing,
 } from '@dem/shared';
-import { handleShareNotice } from './shareNoticeService.js';
+import { announceShareEnded, handleShareNotice } from './shareNoticeService.js';
+import { carryPartnerShares } from './partnerShareService.js';
 
 // Planned pauses between Discord calls; not counted as slow by the scheduler (utils/pacing.ts).
 import { pacedSleep as sleep } from '../utils/pacing.js';
@@ -174,50 +176,51 @@ async function _setupDiscordForEvent(eventId: string) {
   // ── Forum thread ──────────────────────────────────────────────────────────
 
   if (!threadId) {
-    const forumChannelId = await resolveForumChannelId(event.guildId);
-    console.log(`[setupDiscordForEvent] forumChannelId=${forumChannelId ?? 'null'}`);
-    if (forumChannelId) {
+    // Makes an "events" forum when none is set or the chosen one is gone (v1.71.0).
+    const forum = await ensureForumChannel(event.guildId).catch((err) => {
+      console.error(`[setupDiscordForEvent] Couldn't find or make the event forum in ${event.guildId}:`, err);
+      return null;
+    });
+    console.log(`[setupDiscordForEvent] forum=${forum?.id ?? 'null'}`);
+    if (forum) {
       try {
-        const ch = await client.channels.fetch(forumChannelId);
-        if (ch?.type === ChannelType.GuildForum) {
-          console.log(`[setupDiscordForEvent] fetching image attachment — imageUrl=${event.imageUrl ?? 'null'}`);
-          const imageAttachment = event.imageUrl ? await fetchImageAttachment(event.imageUrl) : null;
-          console.log(
-            `[setupDiscordForEvent] imageAttachment=${imageAttachment ? `ok (${imageAttachment.filename})` : 'null'}`,
-          );
-          const embed = buildRosterEmbed(event, undefined, imageAttachment?.filename, guildTagMap, serverTags);
-          const components = buildRoleButtons(event.id, roles, event.rsvps, event.guildId, !!event.briefingPublishedAt);
-          const thread = await (ch as ForumChannel).threads.create({
-            name: event.name,
-            message: {
-              embeds: [embed],
-              components,
-              files: imageAttachment ? [imageAttachment.builder] : [],
-            },
-          });
-          threadId = thread.id;
-          // The starter message is the first message in the thread
-          const starter = await thread.fetchStarterMessage();
-          rosterMessageId = starter?.id ?? null;
-          // Persist immediately so any concurrent Interested clicks can post to the thread
-          await prisma.event.update({ where: { id: event.id }, data: { threadId, rosterMessageId } });
+        console.log(`[setupDiscordForEvent] fetching image attachment — imageUrl=${event.imageUrl ?? 'null'}`);
+        const imageAttachment = event.imageUrl ? await fetchImageAttachment(event.imageUrl) : null;
+        console.log(
+          `[setupDiscordForEvent] imageAttachment=${imageAttachment ? `ok (${imageAttachment.filename})` : 'null'}`,
+        );
+        const embed = buildRosterEmbed(event, undefined, imageAttachment?.filename, guildTagMap, serverTags);
+        const components = buildRoleButtons(event.id, roles, event.rsvps, event.guildId, !!event.briefingPublishedAt);
+        const thread = await forum.threads.create({
+          name: event.name,
+          message: {
+            embeds: [embed],
+            components,
+            files: imageAttachment ? [imageAttachment.builder] : [],
+          },
+        });
+        threadId = thread.id;
+        // The starter message is the first message in the thread
+        const starter = await thread.fetchStarterMessage();
+        rosterMessageId = starter?.id ?? null;
+        // Persist immediately so any concurrent Interested clicks can post to the thread
+        await prisma.event.update({ where: { id: event.id }, data: { threadId, rosterMessageId } });
 
-          // Post poll below the embed if one was configured
-          const pollDataRaw = event.pollData;
-          if (pollDataRaw) {
-            try {
-              const poll = JSON.parse(pollDataRaw) as EventPoll;
-              await thread.send({
-                poll: {
-                  question: { text: poll.question },
-                  answers: poll.options.map((opt: string) => ({ text: opt })),
-                  duration: poll.duration,
-                  allowMultiselect: poll.allowMultiselect,
-                },
-              });
-            } catch (pollErr) {
-              console.error('[bot] Failed to post poll to thread:', pollErr);
-            }
+        // Post poll below the embed if one was configured
+        const pollDataRaw = event.pollData;
+        if (pollDataRaw) {
+          try {
+            const poll = JSON.parse(pollDataRaw) as EventPoll;
+            await thread.send({
+              poll: {
+                question: { text: poll.question },
+                answers: poll.options.map((opt: string) => ({ text: opt })),
+                duration: poll.duration,
+                allowMultiselect: poll.allowMultiselect,
+              },
+            });
+          } catch (pollErr) {
+            console.error('[bot] Failed to post poll to thread:', pollErr);
           }
         }
       } catch (err) {
@@ -1104,6 +1107,10 @@ export async function spawnNextRecurrence(eventId: string) {
   await shareNextOccurrence(eventId, next.id, event.guildId).catch((err) =>
     console.error(`[bot] spawnNextRecurrence: sharing ${next.id} with allies failed:`, err),
   );
+  // Partner API (v1.80.0): the same partners see (or don't see) the next one.
+  await carryPartnerShares(eventId, next.id).catch((err) =>
+    console.error(`[bot] spawnNextRecurrence: carrying partner shares to ${next.id} failed:`, err),
+  );
 
   // Build reminder schedule.
   // If the event has a linked template with a custom reminderMinutes array, use that
@@ -1196,11 +1203,119 @@ export async function shareNextOccurrence(
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function resolveForumChannelId(discordGuildId: string): Promise<string | null> {
-  const guild = await prisma.guild
-    .findUnique({ where: { guildId: discordGuildId }, include: { settings: true } })
-    .catch(() => null);
-  return guild?.settings?.forumChannelId ?? process.env['FORUM_CHANNEL_ID'] ?? null;
+// ── The server's event forum (v1.71.0) ────────────────────────────────────────
+// Events used to get no post at all when no forum was chosen (or the chosen one
+// was deleted): setup failed on every retry until it gave up. Now the bot uses
+// an "events" forum (an existing one by that name, else a new one), saves it as
+// the setting and gives waiting events fresh attempts.
+
+/** One lookup per server at a time, so events set up together make one forum. */
+const forumInFlight = new Map<string, Promise<ForumChannel | null>>();
+
+/** The server's event forum, made and saved if none is set or the chosen one is gone. Null if it can't be had. */
+export function ensureForumChannel(discordGuildId: string): Promise<ForumChannel | null> {
+  let pending = forumInFlight.get(discordGuildId);
+  if (!pending) {
+    pending = findOrCreateForum(discordGuildId).finally(() => forumInFlight.delete(discordGuildId));
+    forumInFlight.set(discordGuildId, pending);
+  }
+  return pending;
+}
+
+async function findOrCreateForum(discordGuildId: string): Promise<ForumChannel | null> {
+  const guild = client.guilds.cache.get(discordGuildId);
+  // Not in that server, or Discord is having an outage there (its channel list can't be trusted).
+  if (!guild?.available) return null;
+  const row = await prisma.guild.findUnique({
+    where: { guildId: discordGuildId },
+    select: { id: true, settings: { select: { forumChannelId: true } } },
+  });
+  if (!row) return null;
+
+  // The chosen forum (or the old FORUM_CHANNEL_ID fallback), looked up in this server's own channels:
+  // no call to Discord, and never a forum of another server.
+  const chosenId = row.settings?.forumChannelId ?? null;
+  for (const id of [chosenId, process.env['FORUM_CHANNEL_ID']]) {
+    const ch = id ? guild.channels.cache.get(id) : undefined;
+    if (ch?.type === ChannelType.GuildForum) return ch;
+  }
+
+  const name = CREATABLE_CHANNELS.forum.name; // "events", the same as the setup checklist's "Create it"
+  let forum = guild.channels.cache.find((c): c is ForumChannel => c.type === ChannelType.GuildForum && c.name === name);
+  const made = !forum;
+  if (!forum) {
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      console.warn(
+        `[ensureForumChannel] No event forum in ${discordGuildId}, and the bot can't make one (Manage Channels)`,
+      );
+      return null;
+    }
+    forum = await guild.channels.create({
+      name,
+      type: ChannelType.GuildForum,
+      reason: 'ASOP: events are posted here (no event forum was chosen)',
+    });
+  }
+
+  await prisma.guildSettings.upsert({
+    where: { guildId: row.id },
+    update: { forumChannelId: forum.id },
+    create: { guildId: row.id, forumChannelId: forum.id },
+  });
+  // Events that gave up waiting for a forum try again, as when one is chosen in settings (lib/guildSettings.ts),
+  // and so do events shared into this server whose copy has no post yet (v1.71.1).
+  await prisma.event.updateMany({
+    where: { guildId: discordGuildId, status: { in: ['PENDING', 'ACTIVE'] }, threadId: null },
+    data: { setupAttempts: 0, nextSetupAt: null },
+  });
+  await prisma.eventGuildShare.updateMany({
+    where: { guildId: row.id, status: 'ACCEPTED', allianceGuild: { is: { threadId: null } } },
+    data: { setupAttempts: 0, nextSetupAt: null },
+  });
+  const why = chosenId ? 'the chosen forum is gone' : 'no forum was chosen';
+  const what = made ? `made #${forum.name}` : `is using the existing #${forum.name}`;
+  console.log(`[ensureForumChannel] ${discordGuildId}: ${why}, so the bot ${what} (${forum.id})`);
+  await prisma.adminLog
+    .create({
+      data: {
+        kind: 'setup.forum',
+        guildId: discordGuildId,
+        guildName: guild.name,
+        summary: `Event forum: ${why}, so the bot ${what}.`,
+        details: JSON.stringify({ channelId: forum.id, made, previous: chosenId }),
+      },
+    })
+    .catch((err) => console.error('[ensureForumChannel] Admin log failed:', err));
+  return forum;
+}
+
+/**
+ * An upcoming event's post was deleted in Discord: forget it, so the scheduler's
+ * setup pass (checkPendingDiscordSetup) posts a new one within a minute (v1.71.0).
+ */
+export async function forgetDeletedEventPost(threadId: string): Promise<void> {
+  const { count } = await prisma.event.updateMany({
+    where: { threadId, status: { in: ['PENDING', 'ACTIVE'] } },
+    data: { threadId: null, rosterMessageId: null, setupAttempts: 0, nextSetupAt: null },
+  });
+  // An ally's copy of a shared event (v1.71.1): checkPendingShareSetup adds a new post.
+  const copies = await prisma.eventAllianceGuild.findMany({
+    where: { threadId, event: { status: { notIn: ['COMPLETED', 'ENDED', 'CANCELLED'] } } },
+    select: { id: true, shareId: true },
+  });
+  if (copies.length) {
+    await prisma.eventAllianceGuild.updateMany({
+      where: { id: { in: copies.map((c) => c.id) } },
+      data: { threadId: null, rosterMessageId: null },
+    });
+    const shareIds = copies.flatMap((c) => (c.shareId ? [c.shareId] : []));
+    await prisma.eventGuildShare.updateMany({
+      where: { id: { in: shareIds } },
+      data: { setupAttempts: 0, nextSetupAt: null },
+    });
+  }
+  if (count || copies.length)
+    console.log(`[bot] Event post ${threadId} was deleted in Discord; a new one will be posted`);
 }
 
 async function postEventLink(discordGuildId: string, scheduledEventId: string): Promise<void> {
@@ -1267,9 +1382,14 @@ async function fetchImageAttachment(
   }
 }
 
-// ── Revoke an accepted share: clean up Discord artifacts in the receiving guild ─
+// ── An accepted share ended: clean up the receiving guild's Discord copy ─────
+// The host removed the ally, or the ally left (v1.71.0; LEFT / REMOVED), or an
+// older host revoke (DECLINED). The API (or the assistant, allyShareEndService.ts)
+// has already changed the share and taken the sign-ups off; `ended` says how,
+// for the wording, the DMs and the notices. Without it (the scheduler's backstop,
+// checkEndedShareCleanup) only the Discord copy is cleaned up.
 
-export async function revokeDiscordShare(shareId: string): Promise<void> {
+export async function revokeDiscordShare(shareId: string, ended?: ShareEndedPayload): Promise<void> {
   console.log(`[revokeDiscordShare] start — shareId=${shareId}`);
 
   const share = await prisma.eventGuildShare.findUnique({
@@ -1288,48 +1408,72 @@ export async function revokeDiscordShare(shareId: string): Promise<void> {
     where: { eventId_discordGuildId: { eventId: share.eventId, discordGuildId: receivingDiscordGuildId } },
   });
 
-  if (!ag) {
-    console.log(
-      `[revokeDiscordShare] no EventAllianceGuild record found for ${receivingDiscordGuildId} — nothing to clean up`,
-    );
-    return;
-  }
+  // Claim the clean-up by removing the record first, so the trigger and the
+  // scheduler's backstop never both post in the thread. The receiving guild has
+  // no residual access from here on.
+  const claimed = ag ? (await prisma.eventAllianceGuild.deleteMany({ where: { id: ag.id } })).count === 1 : false;
 
-  // Delete the Discord scheduled event in the receiving guild
-  if (ag.discordEventId) {
-    const memberGuild = await client.guilds.fetch(receivingDiscordGuildId).catch(() => null);
-    if (memberGuild) {
-      await memberGuild.scheduledEvents
-        .delete(ag.discordEventId)
-        .catch((err: unknown) =>
-          console.error(`[revokeDiscordShare] failed to delete scheduled event in ${receivingDiscordGuildId}:`, err),
-        );
+  if (ag && claimed) {
+    // Delete the Discord scheduled event in the receiving guild
+    if (ag.discordEventId) {
+      const memberGuild = await client.guilds.fetch(receivingDiscordGuildId).catch(() => null);
+      if (memberGuild) {
+        await memberGuild.scheduledEvents
+          .delete(ag.discordEventId)
+          .catch((err: unknown) =>
+            console.error(`[revokeDiscordShare] failed to delete scheduled event in ${receivingDiscordGuildId}:`, err),
+          );
+      }
+    }
+
+    // Say what happened in the thread and archive it
+    if (ag.threadId) {
+      const thread = await client.channels.fetch(ag.threadId).catch(() => null);
+      if (thread?.isThread()) {
+        if (thread.archived) await thread.setArchived(false).catch(() => null);
+        await thread.send(await shareEndedThreadLine(share.eventId, share.guild.name, ended)).catch(() => null);
+        await thread.setArchived(true).catch(() => null);
+      }
+    }
+    // The host's roster drops that server's tag and sign-ups (joint ops, v1.20.0).
+    forgetRosterWrites(ag.eventId);
+    scheduleRosterRefresh(ag.eventId).catch((err) =>
+      console.error(`[revokeDiscordShare] Roster refresh failed for ${ag.eventId}:`, err),
+    );
+  } else {
+    console.log(`[revokeDiscordShare] no Discord copy to clean up in ${receivingDiscordGuildId}`);
+    if (ended) {
+      forgetRosterWrites(share.eventId);
+      scheduleRosterRefresh(share.eventId).catch((err) =>
+        console.error(`[revokeDiscordShare] Roster refresh failed for ${share.eventId}:`, err),
+      );
     }
   }
 
-  // Post revocation notice in the thread and archive it
-  if (ag.threadId) {
-    const thread = await client.channels.fetch(ag.threadId).catch(() => null);
-    if (thread?.isThread()) {
-      if (thread.archived) await thread.setArchived(false).catch(() => null);
-      await thread.send('❌ This event invitation has been revoked by the host guild.').catch(() => null);
-      await thread.setArchived(true).catch(() => null);
-    }
-  }
-
-  // Remove the EventAllianceGuild record so the receiving guild has no residual access
-  await prisma.eventAllianceGuild
-    .delete({ where: { id: ag.id } })
-    .catch((err) =>
-      console.error(`[revokeDiscordShare] failed to delete EventAllianceGuild for ${receivingDiscordGuildId}:`, err),
-    );
-  // The host's roster drops that server's tag (joint ops, v1.20.0).
-  forgetRosterWrites(ag.eventId);
-  scheduleRosterRefresh(ag.eventId).catch((err) =>
-    console.error(`[revokeDiscordShare] Roster refresh failed for ${ag.eventId}:`, err),
-  );
+  // DMs to the people taken off the roster, and the notices to the other org.
+  if (ended) await announceShareEnded(share.id, ended);
 
   console.log(`[revokeDiscordShare] done — shareId=${shareId}, guild=${receivingDiscordGuildId}`);
+}
+
+/** The line posted in the ally's own thread before it's archived. */
+async function shareEndedThreadLine(eventId: string, allyName: string, ended?: ShareEndedPayload): Promise<string> {
+  if (!ended) return '❌ This event is no longer shared with this server.';
+  const event = await prisma.event.findUnique({ where: { id: eventId }, select: { guildId: true } });
+  const host = event
+    ? await prisma.guild.findUnique({ where: { guildId: event.guildId }, select: { name: true } })
+    : null;
+  const hostName = host?.name ?? 'The host';
+  const why = ended.alliance ? ' because the alliance ended' : '';
+  const what =
+    ended.end === 'left'
+      ? `**${allyName}** left this event${why}.`
+      : `**${hostName}** removed **${allyName}** from this event${why}.`;
+  const signUps =
+    ended.removedCount > 0
+      ? ` Sign-ups from this server were taken off the roster (${ended.removedCount}); they've been told by DM.`
+      : '';
+  return `❌ ${what}${signUps}`;
 }
 
 async function fetchImageAsDataUri(imageUrl: string): Promise<string | undefined> {
@@ -1378,16 +1522,27 @@ export async function setupDiscordForShare(shareId: string): Promise<void> {
   }
 }
 
-async function _setupDiscordForShare(shareId: string): Promise<void> {
-  console.log(`[setupDiscordForShare] start — shareId=${shareId}`);
-
-  const share = await prisma.eventGuildShare.findUnique({
+function loadShare(shareId: string) {
+  return prisma.eventGuildShare.findUnique({
     where: { id: shareId },
     include: {
-      event: { include: { rsvps: { select: { userId: true, role: true } }, waitlist: WAITLIST_ORDER } },
+      // The roster on the ally's post needs each sign-up's server and maybe, like every other roster.
+      event: {
+        include: {
+          rsvps: { select: { userId: true, role: true, tentative: true, guildId: true } },
+          waitlist: WAITLIST_ORDER,
+        },
+      },
       guild: true,
     },
   });
+}
+type SharedEvent = NonNullable<Awaited<ReturnType<typeof loadShare>>>['event'];
+
+async function _setupDiscordForShare(shareId: string): Promise<void> {
+  console.log(`[setupDiscordForShare] start — shareId=${shareId}`);
+
+  const share = await loadShare(shareId);
 
   if (!share) {
     console.error(`[setupDiscordForShare] share ${shareId} not found`);
@@ -1406,12 +1561,13 @@ async function _setupDiscordForShare(shareId: string): Promise<void> {
     include: { share: { select: { status: true } } },
   });
   if (existing) {
-    // Detect stale orphan: the linked share was DECLINED (host revoked), but revokeDiscordShare
-    // crashed before it could delete this row. Treat it as replaceable — delete it and fall through
+    // Detect stale orphan: the linked share ended (DECLINED by an old host revoke, LEFT or
+    // REMOVED since v1.71.0) and was accepted again, but revokeDiscordShare crashed before it
+    // could delete this row. Treat it as replaceable — delete it and fall through
     // so fresh Discord entities get created for the new acceptance.
-    if (existing.shareId && existing.share?.status === 'DECLINED') {
+    if (existing.shareId && existing.share && existing.share.status !== 'ACCEPTED') {
       console.log(
-        `[setupDiscordForShare] stale EventAllianceGuild found for guild ${receivingDiscordGuildId} (linked share DECLINED) — removing and re-creating`,
+        `[setupDiscordForShare] stale EventAllianceGuild found for guild ${receivingDiscordGuildId} (linked share ended) — removing and re-creating`,
       );
       await prisma.eventAllianceGuild.delete({ where: { id: existing.id } }).catch(() => null);
       // Fall through to the setup logic below
@@ -1426,14 +1582,15 @@ async function _setupDiscordForShare(shareId: string): Promise<void> {
           })
           .catch(() => null); // concurrent update from another tick is fine — same value
       }
+      // Set up while the server had no event forum: it has its Discord event but no post (v1.71.1).
+      if (!existing.threadId && !['COMPLETED', 'ENDED', 'CANCELLED'].includes(event.status)) {
+        await addMissingSharePost(event, receivingDiscordGuildId, existing);
+        return;
+      }
       console.log(`[setupDiscordForShare] already set up for guild ${receivingDiscordGuildId}, skipping`);
       return;
     }
   }
-
-  const roles = JSON.parse(event.roles) as EventRole[];
-  const guildTagMap = await buildGuildTagMap(roles);
-  const serverTags = await buildServerTags(event.id, event.guildId);
 
   const [imageAttachment, imageDataUri] = await Promise.all([
     event.imageUrl ? fetchImageAttachment(event.imageUrl) : Promise.resolve(null),
@@ -1441,38 +1598,13 @@ async function _setupDiscordForShare(shareId: string): Promise<void> {
   ]);
   const scheduledEndTime = event.endTime ?? new Date(event.startTime.getTime() + 2 * 60 * 60_000);
 
-  let threadId: string | null = null;
-  let rosterMessageId: string | null = null;
   let discordEventId: string | null = null;
 
   const discordGuild = await client.guilds.fetch(receivingDiscordGuildId);
 
-  const forumChannelId = await resolveForumChannelId(receivingDiscordGuildId);
-  if (forumChannelId) {
-    const ch = await client.channels.fetch(forumChannelId).catch(() => null);
-    if (ch?.type === ChannelType.GuildForum) {
-      const embed = buildRosterEmbed(event, undefined, imageAttachment?.filename, guildTagMap, serverTags);
-      const components = buildRoleButtons(
-        event.id,
-        roles,
-        event.rsvps,
-        receivingDiscordGuildId,
-        !!event.briefingPublishedAt,
-      );
-      const thread = await (ch as ForumChannel).threads.create({
-        name: event.name,
-        message: {
-          embeds: [embed],
-          components,
-          files: imageAttachment ? [imageAttachment.builder] : [],
-        },
-      });
-      threadId = thread.id;
-      const starter = await thread.fetchStarterMessage().catch(() => null);
-      rosterMessageId = starter?.id ?? null;
-      console.log(`[setupDiscordForShare] thread created in ${receivingDiscordGuildId} — ${threadId}`);
-    }
-  }
+  const post = await createSharePost(event, receivingDiscordGuildId, imageAttachment);
+  const threadId = post?.threadId ?? null;
+  const rosterMessageId = post?.rosterMessageId ?? null;
 
   if (event.startTime > new Date()) {
     const scheduled = await discordGuild.scheduledEvents
@@ -1515,4 +1647,85 @@ async function _setupDiscordForShare(shareId: string): Promise<void> {
   );
 
   console.log(`[setupDiscordForShare] done — shareId=${shareId}, guild=${receivingDiscordGuildId}`);
+}
+
+/** The roster post in an accepting server's event forum (made there if it has none, v1.71.0). Null without one. */
+async function createSharePost(
+  event: SharedEvent,
+  receivingDiscordGuildId: string,
+  imageAttachment: Awaited<ReturnType<typeof fetchImageAttachment>>,
+): Promise<{ threadId: string; rosterMessageId: string | null } | null> {
+  const forum = await ensureForumChannel(receivingDiscordGuildId).catch((err) => {
+    console.error(`[setupDiscordForShare] Couldn't find or make the event forum in ${receivingDiscordGuildId}:`, err);
+    return null;
+  });
+  if (!forum) return null;
+  const roles = JSON.parse(event.roles) as EventRole[];
+  const [guildTagMap, serverTags] = await Promise.all([
+    buildGuildTagMap(roles),
+    buildServerTags(event.id, event.guildId),
+  ]);
+  const embed = buildRosterEmbed(event, undefined, imageAttachment?.filename, guildTagMap, serverTags);
+  const components = buildRoleButtons(
+    event.id,
+    roles,
+    event.rsvps,
+    receivingDiscordGuildId,
+    !!event.briefingPublishedAt,
+  );
+  const thread = await forum.threads.create({
+    name: event.name,
+    message: { embeds: [embed], components, files: imageAttachment ? [imageAttachment.builder] : [] },
+  });
+  const starter = await thread.fetchStarterMessage().catch(() => null);
+  console.log(`[setupDiscordForShare] thread created in ${receivingDiscordGuildId} — ${thread.id}`);
+  return { threadId: thread.id, rosterMessageId: starter?.id ?? null };
+}
+
+/**
+ * An accepted share whose copy has its Discord event but no post: set up while that
+ * server had no event forum, or its post was deleted. Adds the post and links it
+ * from the server's Discord event (v1.71.1). The scheduler retries it
+ * (checkPendingShareSetup) until the copy has a post.
+ */
+async function addMissingSharePost(
+  event: SharedEvent,
+  receivingDiscordGuildId: string,
+  copy: { id: string; discordEventId: string | null },
+): Promise<void> {
+  const imageAttachment = event.imageUrl ? await fetchImageAttachment(event.imageUrl) : null;
+  const post = await createSharePost(event, receivingDiscordGuildId, imageAttachment);
+  if (!post) return;
+  const { count } = await prisma.eventAllianceGuild.updateMany({ where: { id: copy.id, threadId: null }, data: post });
+  if (!count) {
+    // The ally left or was removed meanwhile (revokeDiscordShare took the copy): don't leave a stray post.
+    const stray = await client.channels.fetch(post.threadId).catch(() => null);
+    await stray
+      ?.delete('ASOP: the server is no longer part of this event')
+      .catch((err: unknown) =>
+        console.warn(`[setupDiscordForShare] Couldn't remove a stray post ${post.threadId}:`, err),
+      );
+    return;
+  }
+  // Sign-up changes made while the post was being made skipped it (it wasn't linked yet):
+  // redraw it from the roster as it is now, as a new share does.
+  forgetRosterWrites(event.id);
+  scheduleRosterRefresh(event.id).catch((err) =>
+    console.error(`[setupDiscordForShare] Roster refresh failed for ${event.id}:`, err),
+  );
+  if (copy.discordEventId) {
+    const scheduled = await client.guilds.cache
+      .get(receivingDiscordGuildId)
+      ?.scheduledEvents.fetch(copy.discordEventId)
+      .catch(() => null);
+    await scheduled
+      ?.edit({ description: buildScheduledEventDescription(event.description, receivingDiscordGuildId, post.threadId) })
+      .catch((err: unknown) =>
+        console.warn(
+          `[setupDiscordForShare] Couldn't link the new post from the Discord event in ${receivingDiscordGuildId}:`,
+          err,
+        ),
+      );
+  }
+  console.log(`[setupDiscordForShare] added the missing post in ${receivingDiscordGuildId} — ${post.threadId}`);
 }

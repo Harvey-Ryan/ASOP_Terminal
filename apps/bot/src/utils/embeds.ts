@@ -8,13 +8,18 @@ import {
   type AfterActionOutcome,
 } from '@dem/shared';
 
+/**
+ * One sign-up as the roster draws it. `tentative` and `guildId` are required: a
+ * roster built without them lists maybes as Unassigned and tags everyone with the
+ * host's server (the first post in an ally's forum did, until v1.71.1).
+ */
 interface RsvpEntry {
   userId: string;
   role: string | null;
   /** "Maybe" (v1.17.0) */
-  tentative?: boolean;
+  tentative: boolean;
   /** Server they signed up from (v1.20.0) */
-  guildId?: string | null;
+  guildId: string | null;
 }
 
 interface EventForRoster {

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
+import { pendingIncomingCount, unreadTotal } from '../../lib/desktopTabs/trades.js';
 import { prisma } from '../../lib/prisma.js';
 import type {
   ApiResponse,
@@ -236,9 +237,7 @@ marketplaceRouter.get('/guilds/:guildId/marketplace/trades/pending-count', requi
   const { guildId } = req.params as { guildId: string };
   const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: req.session.userId } });
 
-  const count = await prisma.trade.count({
-    where: { inventoryEntry: { guildId, userId: dbUser.discordId }, status: 'PENDING' },
-  });
+  const count = await pendingIncomingCount(dbUser.discordId, guildId); // also the overlay's Trades tab
 
   res.json({ success: true, data: { count } } satisfies ApiResponse<{ count: number }>);
 });
@@ -250,39 +249,7 @@ marketplaceRouter.get('/guilds/:guildId/marketplace/trades/pending-count', requi
 marketplaceRouter.get('/guilds/:guildId/marketplace/trades/unread-count', requireAuth, async (req, res) => {
   const { guildId } = req.params as { guildId: string };
   const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: req.session.userId } });
-  const me = dbUser.discordId;
-
-  const trades = await prisma.trade.findMany({
-    where: {
-      OR: [{ inventoryEntry: { guildId, userId: me } }, { buyerGuildId: guildId, buyerId: me }],
-    },
-    select: { id: true },
-  });
-
-  if (trades.length === 0) {
-    res.json({ success: true, data: { count: 0 } } satisfies ApiResponse<{ count: number }>);
-    return;
-  }
-
-  const tradeIds = trades.map((t) => t.id);
-  const readRecords = await prisma.tradeMessageRead.findMany({
-    where: { userId: me, tradeId: { in: tradeIds } },
-  });
-  const readMap = new Map(readRecords.map((r) => [r.tradeId, r.lastReadAt]));
-
-  const counts = await Promise.all(
-    tradeIds.map((id) =>
-      prisma.tradeMessage.count({
-        where: {
-          tradeId: id,
-          senderId: { not: me },
-          ...(readMap.has(id) ? { createdAt: { gt: readMap.get(id)! } } : {}),
-        },
-      }),
-    ),
-  );
-
-  const count = counts.reduce((sum, c) => sum + c, 0);
+  const count = await unreadTotal(dbUser.discordId, guildId); // also the overlay's Trades tab
   res.json({ success: true, data: { count } } satisfies ApiResponse<{ count: number }>);
 });
 

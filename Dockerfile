@@ -31,6 +31,9 @@ RUN npx turbo run build --force --filter=@dem/api... --filter=@dem/web... --filt
 ENV NODE_ENV=production
 # Bot runs in the same container — no inter-service networking needed
 ENV BOT_INTERNAL_URL=http://127.0.0.1:3002
+# `prisma db push` at start-up prints "Update available" on stderr, which
+# Railway logs at error level on every deploy. Upgrading Prisma is its own job.
+ENV PRISMA_HIDE_UPDATE_MESSAGE=1
 
 EXPOSE 3001
 

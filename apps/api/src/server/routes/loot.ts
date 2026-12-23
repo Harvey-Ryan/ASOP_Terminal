@@ -16,6 +16,8 @@ import { assertEventCreator } from '../../lib/assertEventCreator.js';
 import { assertLootDraftCreator } from '../../lib/assertLootDraftCreator.js';
 import { assertModuleEnabled } from '../../lib/assertModuleEnabled.js';
 import { triggerBot } from '../../lib/triggerBot.js';
+import { mySnakeDrafts } from '../../lib/desktopTabs/loot.js';
+import { assignDraftPick, snakePick, DRAFT_PICK_REFUSALS } from '../../lib/lootDraftPick.js';
 
 /**
  * Marks a loot session completed and tells the bot: results go to the event's
@@ -124,14 +126,6 @@ async function fetchSessionById(sessionId: string): Promise<SessionWithItems | n
   });
 }
 
-function snakePick(position: number, order: string[]): string | null {
-  if (order.length === 0) return null;
-  const n = order.length;
-  const round = Math.floor(position / n);
-  const pos = position % n;
-  return round % 2 === 0 ? order[pos]! : order[n - 1 - pos]!;
-}
-
 function currentSnakePicker(session: SessionWithItems): string | null {
   const draftOrder: string[] = JSON.parse(session.draftOrder);
   // Gear picks only: commodity lines go out by the commodity roll (v1.60.1).
@@ -166,20 +160,11 @@ lootRouter.get('/loot/my-picks', requireAuth, async (req, res) => {
 
   const picks: MyPickDto[] = [];
 
-  // ── Snake draft sessions (any) ─────────────────────────────────────────────
-  const snakeSessions = await prisma.lootSession.findMany({
-    where: { method: 'SNAKE_DRAFT', status: 'OPEN' },
-    include: { items: { include: { assignments: true } } },
-  });
-
-  for (const session of snakeSessions) {
-    const draftOrder: string[] = JSON.parse(session.draftOrder);
-    if (!draftOrder.includes(dbUser.discordId)) continue;
-
-    const totalUnassigned = gearItemsLeft(session.items);
-    if (session.items.some((i) => !isCommodityItem(i)) && totalUnassigned === 0) continue;
-
-    const isMyTurn = currentSnakePicker(session) === dbUser.discordId;
+  // ── Snake draft sessions (any): the same list as the overlay's Loot tab (lib/desktopTabs/loot.ts) ──
+  for (const draft of await mySnakeDrafts(dbUser.discordId)) {
+    const { session } = draft;
+    const totalUnassigned = draft.itemsLeft.length;
+    const isMyTurn = draft.myTurn;
 
     const [event, guild] = await Promise.all([
       session.eventId ? prisma.event.findUnique({ where: { id: session.eventId }, select: { name: true } }) : null,
@@ -799,15 +784,10 @@ lootRouter.post('/:guildId/events/:eventId/loot/items/:itemId/assign', requireAu
   }
 
   if (!isManager) {
-    // Current snake draft picker may assign to themselves only
+    // Current snake draft picker may assign to themselves only (checked below, with the session held)
     const dbUser = await prisma.user.findUnique({ where: { id: req.session.userId } });
     const isSelf = dbUser && userId === dbUser.discordId;
-    const isPickerTurn =
-      session.method === 'SNAKE_DRAFT' &&
-      session.status === 'OPEN' &&
-      dbUser &&
-      currentSnakePicker(session) === dbUser.discordId;
-    if (!isSelf || !isPickerTurn) {
+    if (!isSelf || session.method !== 'SNAKE_DRAFT') {
       res.status(403).json({ success: false, error: 'Forbidden' } satisfies ApiResponse);
       return;
     }
@@ -849,82 +829,111 @@ lootRouter.post('/:guildId/events/:eventId/loot/items/:itemId/assign', requireAu
     }
   }
 
-  await prisma.lootAssignment.deleteMany({ where: { itemId } });
-  await prisma.lootAssignment.create({
-    data: {
-      itemId,
-      userId,
-      username,
-      ...(dkpSpent !== undefined ? { dkpSpent } : {}),
-      ...(pickNumber !== undefined ? { pickNumber } : {}),
-    },
-  });
-  // Remove the just-assigned item from everyone's queue
-  await prisma.lootDraftQueue.deleteMany({ where: { itemId, sessionId: session.id } });
+  // Gear picks only: commodity lines go out by the commodity roll.
+  let prevCount = gearPickCount(session.items);
+  let wasAssigned = session.items.some((i) => i.id === itemId && i.assignments.length > 0);
+  if (isManager) {
+    await prisma.lootAssignment.deleteMany({ where: { itemId } });
+    await prisma.lootAssignment.create({
+      data: {
+        itemId,
+        userId,
+        username,
+        ...(dkpSpent !== undefined ? { dkpSpent } : {}),
+        ...(pickNumber !== undefined ? { pickNumber } : {}),
+      },
+    });
+    // Remove the just-assigned item from everyone's queue
+    await prisma.lootDraftQueue.deleteMany({ where: { itemId, sessionId: session.id } });
+  } else {
+    // A picker's own pick: open draft, their turn, an item of this session nobody has yet
+    const pick = await assignDraftPick(session.id, itemId, userId, { username, pickNumber });
+    if (!pick.ok) {
+      const { status, error } = DRAFT_PICK_REFUSALS[pick.reason];
+      res.status(status).json({ success: false, error } satisfies ApiResponse);
+      return;
+    }
+    prevCount = pick.prevCount;
+    wasAssigned = false;
+  }
 
   if (session.method === 'SNAKE_DRAFT' && session.status === 'OPEN') {
-    const draftOrder: string[] = JSON.parse(session.draftOrder);
-    const prevCount = gearPickCount(session.items);
-    const wasAssigned = session.items.some((i) => i.id === itemId && i.assignments.length > 0);
-    let autoPickCount = prevCount + (wasAssigned ? 0 : 1);
-
-    // Fetch event once for username map + DKP award
-    const ev = await prisma.event.findFirst({ where: { id: eventId, guildId }, include: { rsvps: true } });
-    const usernameMap = new Map(ev?.rsvps.map((r) => [r.userId, r.username]) ?? []);
-
-    // Auto-pick loop: cascade through consecutive queue-holders until a manual pick is needed
-    while (true) {
-      const items = await prisma.lootItem.findMany({
-        where: { sessionId: session.id },
-        include: { assignments: true },
-      });
-      const allDone = gearItemsLeft(items) === 0;
-      const rotationDone = draftOrder.length > 0 && autoPickCount >= draftOrder.length * 2;
-
-      // Commodity lines not rolled yet: the gear draft is over, but the session
-      // stays open so they can still be rolled (the officer completes it).
-      if ((allDone || rotationDone) && commoditiesWaiting(items)) break;
-      if (allDone || rotationDone) {
-        if (ev && session.dkpAward > 0) {
-          const confirmedIds: string[] = ev.confirmedAttendees ? JSON.parse(ev.confirmedAttendees) : [];
-          for (const uid of confirmedIds) {
-            await applyDkp(guildId, uid, usernameMap.get(uid) ?? uid, session.dkpAward, `Attendance: ${ev.name}`);
-          }
-        }
-        await completeLootSession(session.id);
-        res.json({ success: true } satisfies ApiResponse);
-        return;
-      }
-
-      const nextPickerId = snakePick(autoPickCount + session.skipCount, draftOrder);
-      if (!nextPickerId) break;
-
-      const queued = await prisma.lootDraftQueue.findMany({
-        where: { sessionId: session.id, userId: nextPickerId },
-        include: { item: { include: { assignments: true } } },
-        orderBy: { priority: 'asc' },
-      });
-
-      // Gear only: a queued commodity line is never auto-picked (v1.60.1).
-      const topAvailable = queued.find(
-        (q: { item: { qualityLevel: number | null; assignments: unknown[] } }) =>
-          q.item.assignments.length === 0 && !isCommodityItem(q.item),
-      ) as (typeof queued)[number] | undefined;
-      if (!topAvailable) break; // empty queue or all queued items taken — needs manual pick
-
-      const autoUsername = usernameMap.get(nextPickerId) ?? nextPickerId;
-      await prisma.lootAssignment.create({
-        data: { itemId: topAvailable.itemId, userId: nextPickerId, username: autoUsername, pickNumber: autoPickCount },
-      });
-      await prisma.lootDraftQueue.deleteMany({ where: { itemId: topAvailable.itemId, sessionId: session.id } });
-      autoPickCount++;
-    }
-
-    triggerBot(`/trigger/snake-turn/${eventId}`);
+    await afterEventDraftPick(guildId, eventId, session, prevCount, wasAssigned);
   }
 
   res.json({ success: true } satisfies ApiResponse);
 });
+
+/**
+ * After a pick in an event's open snake draft: auto-picks for the next people
+ * whose draft queue has a free item, then completes the session (and gives the
+ * attendance DKP) when everything is picked or the rounds are over, else tells
+ * the bot whose turn it is. The website's assign route and the desktop pick
+ * (routes/desktopWrites.ts) both run it.
+ */
+export async function afterEventDraftPick(
+  guildId: string,
+  eventId: string,
+  session: SessionWithItems,
+  prevCount: number,
+  wasAssigned: boolean,
+): Promise<void> {
+  const draftOrder: string[] = JSON.parse(session.draftOrder);
+  let autoPickCount = prevCount + (wasAssigned ? 0 : 1);
+
+  // Fetch event once for username map + DKP award
+  const ev = await prisma.event.findFirst({ where: { id: eventId, guildId }, include: { rsvps: true } });
+  const usernameMap = new Map(ev?.rsvps.map((r) => [r.userId, r.username]) ?? []);
+
+  // Auto-pick loop: cascade through consecutive queue-holders until a manual pick is needed
+  while (true) {
+    const items = await prisma.lootItem.findMany({
+      where: { sessionId: session.id },
+      include: { assignments: true },
+    });
+    const allDone = gearItemsLeft(items) === 0;
+    const rotationDone = draftOrder.length > 0 && autoPickCount >= draftOrder.length * 2;
+
+    // Commodity lines not rolled yet: the gear draft is over, but the session
+    // stays open so they can still be rolled (the officer completes it).
+    if ((allDone || rotationDone) && commoditiesWaiting(items)) return;
+    if (allDone || rotationDone) {
+      if (ev && session.dkpAward > 0) {
+        const confirmedIds: string[] = ev.confirmedAttendees ? JSON.parse(ev.confirmedAttendees) : [];
+        for (const uid of confirmedIds) {
+          await applyDkp(guildId, uid, usernameMap.get(uid) ?? uid, session.dkpAward, `Attendance: ${ev.name}`);
+        }
+      }
+      await completeLootSession(session.id);
+      return;
+    }
+
+    const nextPickerId = snakePick(autoPickCount + session.skipCount, draftOrder);
+    if (!nextPickerId) break;
+
+    const queued = await prisma.lootDraftQueue.findMany({
+      where: { sessionId: session.id, userId: nextPickerId },
+      include: { item: { include: { assignments: true } } },
+      orderBy: { priority: 'asc' },
+    });
+
+    // Gear only: a queued commodity line is never auto-picked.
+    const topAvailable = queued.find(
+      (q: { item: { qualityLevel: number | null; assignments: unknown[] } }) =>
+        q.item.assignments.length === 0 && !isCommodityItem(q.item),
+    ) as (typeof queued)[number] | undefined;
+    if (!topAvailable) break; // empty queue or all queued items taken — needs manual pick
+
+    const autoUsername = usernameMap.get(nextPickerId) ?? nextPickerId;
+    await prisma.lootAssignment.create({
+      data: { itemId: topAvailable.itemId, userId: nextPickerId, username: autoUsername, pickNumber: autoPickCount },
+    });
+    await prisma.lootDraftQueue.deleteMany({ where: { itemId: topAvailable.itemId, sessionId: session.id } });
+    autoPickCount++;
+  }
+
+  triggerBot(`/trigger/snake-turn/${eventId}`);
+}
 
 // ── POST skip turn (snake draft) ──────────────────────────────────────────────
 
@@ -966,8 +975,8 @@ lootRouter.post('/:guildId/events/:eventId/loot/skip-turn', requireAuth, async (
     return;
   }
 
-  const assignmentCount = session.items.reduce((n, item) => n + item.assignments.length, 0);
-  const currentPosition = assignmentCount + session.skipCount;
+  // Gear picks only, like the turn itself (currentSnakePicker)
+  const currentPosition = gearPickCount(session.items) + session.skipCount;
   const currentPicker = snakePick(currentPosition, draftOrder);
 
   // Advance past all consecutive positions that belong to the same picker
@@ -2222,54 +2231,74 @@ lootRouter.post('/:guildId/loot/sessions/:sessionId/items/:itemId/assign', requi
     return;
   }
 
+  // Officers and the session's owner hand out (or reassign) any item; everyone else only picks on their turn
+  let runsSession = true;
   if (!isManager) {
     const dbUser = await prisma.user.findUnique({ where: { id: req.session.userId } });
     const isOwner = session.ownerId !== null && dbUser?.discordId === session.ownerId;
     if (!isOwner) {
+      // Current snake draft picker may assign to themselves only (checked below, with the session held)
       const isSelf = dbUser && userId === dbUser.discordId;
-      const isPickerTurn =
-        session.method === 'SNAKE_DRAFT' &&
-        session.status === 'OPEN' &&
-        dbUser &&
-        currentSnakePicker(session) === dbUser.discordId;
-      if (!isSelf || !isPickerTurn) {
+      if (!isSelf || session.method !== 'SNAKE_DRAFT') {
         res.status(403).json({ success: false, error: 'Forbidden' } satisfies ApiResponse);
         return;
       }
+      runsSession = false;
     }
   }
 
-  await prisma.lootAssignment.deleteMany({ where: { itemId } });
-  await prisma.lootAssignment.create({
-    data: { itemId, userId, username, ...(pickNumber !== undefined ? { pickNumber } : {}) },
-  });
-  await prisma.lootDraftQueue.deleteMany({ where: { itemId, sessionId } });
-
-  if (session.method === 'SNAKE_DRAFT' && session.status === 'OPEN') {
-    const draftOrder: string[] = JSON.parse(session.draftOrder);
-    const prevCount = session.items.reduce((n, i) => n + i.assignments.length, 0);
-    const wasAssigned = session.items.some((i) => i.id === itemId && i.assignments.length > 0);
-    const startPosition = prevCount + (wasAssigned ? 0 : 1);
-    const participants: LootParticipant[] = JSON.parse(session.participants);
-    const usernameMap = new Map(participants.map((p) => [p.userId, p.username]));
-
-    const completed = await runStandaloneAutoPick(
-      sessionId,
-      startPosition,
-      session.skipCount,
-      draftOrder,
-      usernameMap,
-      session.totalRounds ?? 1,
-    );
-    if (completed) {
-      res.json({ success: true } satisfies ApiResponse);
+  let prevCount = session.items.reduce((n, i) => n + i.assignments.length, 0);
+  let wasAssigned = session.items.some((i) => i.id === itemId && i.assignments.length > 0);
+  if (runsSession) {
+    await prisma.lootAssignment.deleteMany({ where: { itemId } });
+    await prisma.lootAssignment.create({
+      data: { itemId, userId, username, ...(pickNumber !== undefined ? { pickNumber } : {}) },
+    });
+    await prisma.lootDraftQueue.deleteMany({ where: { itemId, sessionId } });
+  } else {
+    // A picker's own pick: open draft, their turn, an item of this session nobody has yet
+    const pick = await assignDraftPick(sessionId, itemId, userId, { username, pickNumber });
+    if (!pick.ok) {
+      const { status, error } = DRAFT_PICK_REFUSALS[pick.reason];
+      res.status(status).json({ success: false, error } satisfies ApiResponse);
       return;
     }
-    triggerBot(`/trigger/standalone-snake-turn/${sessionId}`);
+    prevCount = pick.prevCount;
+    wasAssigned = false;
+  }
+
+  if (session.method === 'SNAKE_DRAFT' && session.status === 'OPEN') {
+    await afterStandaloneDraftPick(session, prevCount, wasAssigned);
   }
 
   res.json({ success: true } satisfies ApiResponse);
 });
+
+/**
+ * After a pick in a standalone session's open snake draft: the auto-pick
+ * cascade (which may complete the session), else the bot is told whose turn it
+ * is. The website's assign route and the desktop pick both run it.
+ */
+export async function afterStandaloneDraftPick(
+  session: SessionWithItems,
+  prevCount: number,
+  wasAssigned: boolean,
+): Promise<void> {
+  const draftOrder: string[] = JSON.parse(session.draftOrder);
+  const startPosition = prevCount + (wasAssigned ? 0 : 1);
+  const participants: LootParticipant[] = JSON.parse(session.participants);
+  const usernameMap = new Map(participants.map((p) => [p.userId, p.username]));
+
+  const completed = await runStandaloneAutoPick(
+    session.id,
+    startPosition,
+    session.skipCount,
+    draftOrder,
+    usernameMap,
+    session.totalRounds ?? 1,
+  );
+  if (!completed) triggerBot(`/trigger/standalone-snake-turn/${session.id}`);
+}
 
 // ── DELETE assignment (standalone) ────────────────────────────────────────────
 

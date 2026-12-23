@@ -311,3 +311,89 @@ test('share notice payloads and button ids', () => {
   assert.equal(parseShareButtonId('share:accept:'), null);
   assert.match(NOT_ALLY_MESSAGE, /allies/);
 });
+
+// ── Ending a share: removing an ally, leaving (v1.71.0) ─────────────────────
+import {
+  isEndedShare,
+  shareEndStatus,
+  canReinvite,
+  eventNotStarted,
+  shareEndDecision,
+  shareEndRefusalMessage,
+  signUpsFromServer,
+  isShareEndedPayload,
+  signUpCount,
+  SHARE_END_DM_MAX,
+} from '../dist/allies.js';
+
+test('ended shares: LEFT and REMOVED, hidden and invitable again', () => {
+  assert.equal(shareEndStatus('left'), 'LEFT');
+  assert.equal(shareEndStatus('removed'), 'REMOVED');
+  for (const s of ['LEFT', 'REMOVED']) {
+    assert.equal(isEndedShare(s), true);
+    assert.equal(canReinvite(s), true);
+  }
+  assert.equal(canReinvite('DECLINED'), true);
+  for (const s of ['PENDING', 'ACCEPTED', 'DECLINED']) assert.equal(isEndedShare(s), false);
+  for (const s of ['PENDING', 'ACCEPTED']) assert.equal(canReinvite(s), false);
+});
+
+test('shareEndDecision: accepted shares only, and only before the event starts', () => {
+  const later = new Date(NOW.getTime() + 3600_000);
+  const earlier = new Date(NOW.getTime() - 60_000);
+  const upcoming = { status: 'PENDING', startTime: later };
+  assert.deepEqual(shareEndDecision({ status: 'ACCEPTED' }, upcoming, NOW), { ok: true });
+  assert.equal(eventNotStarted({ status: 'PENDING', startTime: later.toISOString() }, NOW), true);
+  for (const status of ['PENDING', 'DECLINED', 'LEFT', 'REMOVED'])
+    assert.deepEqual(shareEndDecision({ status }, upcoming, NOW), { ok: false, refusal: 'not-accepted' });
+  // Live, ended, cancelled, or still PENDING after its start time (the scheduler hasn't run yet).
+  for (const ev of [
+    { status: 'ACTIVE', startTime: later },
+    { status: 'ENDED', startTime: earlier },
+    { status: 'COMPLETED', startTime: earlier },
+    { status: 'CANCELLED', startTime: later },
+    { status: 'PENDING', startTime: earlier },
+    { status: 'PENDING', startTime: NOW },
+  ])
+    assert.deepEqual(shareEndDecision({ status: 'ACCEPTED' }, ev, NOW), { ok: false, refusal: 'started' });
+  assert.match(shareEndRefusalMessage('started', 'left'), /already started/);
+  assert.match(shareEndRefusalMessage('started', 'removed'), /already started/);
+  assert.match(shareEndRefusalMessage('not-accepted', 'left'), /Your server/);
+  assert.match(shareEndRefusalMessage('not-accepted', 'removed'), /That server/);
+});
+
+test("signUpsFromServer: only sign-ups made from the ally's server", () => {
+  const rows = [
+    { userId: 'u1', guildId: 'host' },
+    { userId: 'u2', guildId: 'ally' },
+    { userId: 'u3', guildId: null }, // voice-channel join: counts as the host
+    { userId: 'u4', guildId: 'other-ally' },
+    { userId: 'u5', guildId: 'ally' },
+  ];
+  assert.deepEqual(
+    signUpsFromServer(rows, 'ally').map((r) => r.userId),
+    ['u2', 'u5'],
+  );
+  assert.deepEqual(signUpsFromServer(rows, 'nobody'), []);
+});
+
+test('share-ended payloads and wording', () => {
+  const p = { end: 'left', alliance: false, actorUserId: 'u1', removedUserIds: ['u2', 'u3'], removedCount: 2 };
+  assert.equal(isShareEndedPayload(p), true);
+  assert.equal(isShareEndedPayload({ ...p, end: 'removed', alliance: true, actorUserId: null }), true);
+  assert.equal(isShareEndedPayload({ ...p, removedUserIds: [], removedCount: 0 }), true);
+  assert.equal(isShareEndedPayload({ ...p, end: 'declined' }), false);
+  assert.equal(isShareEndedPayload({ ...p, alliance: 'no' }), false);
+  assert.equal(isShareEndedPayload({ ...p, removedUserIds: [5] }), false);
+  assert.equal(isShareEndedPayload({ ...p, removedUserIds: [''] }), false);
+  assert.equal(isShareEndedPayload({ ...p, removedCount: -1 }), false);
+  assert.equal(isShareEndedPayload({ ...p, removedCount: 1.5 }), false);
+  assert.equal(
+    isShareEndedPayload({ ...p, removedUserIds: Array.from({ length: SHARE_END_DM_MAX + 1 }, (_, i) => `u${i}`) }),
+    false,
+  );
+  assert.equal(isShareEndedPayload(null), false);
+  assert.equal(signUpCount(0), 'no sign-ups were');
+  assert.equal(signUpCount(1), '1 sign-up was');
+  assert.equal(signUpCount(12), '12 sign-ups were');
+});

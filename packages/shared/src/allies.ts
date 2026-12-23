@@ -316,10 +316,11 @@ export function planShares(
 
 /**
  * Removing an ally withdraws the invitations still waiting between the two orgs,
- * in both directions. Accepted shares stay until the event ends.
+ * in both directions. Accepted shares of events that haven't started end too
+ * (v1.71.0, `shareEndDecision`).
  */
 export function withdrawnOnRemoval(
-  share: { status: 'PENDING' | 'ACCEPTED' | 'DECLINED'; hostGuildId: string; guildId: string },
+  share: { status: ShareStatus; hostGuildId: string; guildId: string },
   pair: Pick<AllyLink, 'guildAId' | 'guildBId'>,
 ): boolean {
   return (
@@ -331,6 +332,122 @@ export function withdrawnOnRemoval(
 }
 
 export const NOT_ALLY_MESSAGE = 'You can only share events with your allies. Add them on the Allies page first.';
+
+// ── Ending a share: the host removes an ally, or the ally leaves (v1.71.0) ─────
+
+/**
+ * Where a share stands. LEFT (the ally left) and REMOVED (the host removed the
+ * ally) are accepted shares that ended before the event started: treated as not
+ * shared everywhere and hidden from the host's list, but kept so a later
+ * invitation always waits for Accept, even from an ally that posts automatically.
+ */
+export type ShareStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'LEFT' | 'REMOVED';
+
+/** How an accepted share ended. */
+export type ShareEnd = 'left' | 'removed';
+
+export const ENDED_SHARE_STATUSES = ['LEFT', 'REMOVED'] as const;
+
+/** An accepted share that ended (hidden, kept as the "ask again" marker). */
+export function isEndedShare(status: string): boolean {
+  return (ENDED_SHARE_STATUSES as readonly string[]).includes(status);
+}
+
+export function shareEndStatus(end: ShareEnd): 'LEFT' | 'REMOVED' {
+  return end === 'left' ? 'LEFT' : 'REMOVED';
+}
+
+/** Statuses the host can invite again from: the invitation always waits for Accept. */
+export function canReinvite(status: string): boolean {
+  return status === 'DECLINED' || isEndedShare(status);
+}
+
+/**
+ * Whether an event hasn't started: only then can a share end. The scheduler
+ * turns PENDING into ACTIVE at the start time, so the start time is checked too.
+ */
+export function eventNotStarted(event: { status: string; startTime: Date | string }, now: Date): boolean {
+  return event.status === 'PENDING' && new Date(event.startTime).getTime() > now.getTime();
+}
+
+export type ShareEndRefusal = 'not-accepted' | 'started';
+
+/**
+ * Ending an accepted share (the host removing the ally, or the ally leaving).
+ * Only while the event hasn't started; afterwards the roster and the loot list
+ * stay as they are. Applies to the rest of a repeating series too: the next
+ * occurrence is only shared with allies whose share is still ACCEPTED.
+ */
+export function shareEndDecision(
+  share: { status: string },
+  event: { status: string; startTime: Date | string },
+  now: Date,
+): { ok: true } | { ok: false; refusal: ShareEndRefusal } {
+  if (share.status !== 'ACCEPTED') return { ok: false, refusal: 'not-accepted' };
+  if (!eventNotStarted(event, now)) return { ok: false, refusal: 'started' };
+  return { ok: true };
+}
+
+export function shareEndRefusalMessage(refusal: ShareEndRefusal, end: ShareEnd): string {
+  if (refusal === 'started')
+    return end === 'left'
+      ? 'This event has already started, so your server can no longer leave it.'
+      : 'This event has already started, so allies can no longer be removed from it.';
+  return end === 'left'
+    ? "Your server isn't taking part in this event (it may have left already)."
+    : "That server isn't taking part in this event (it may have left already).";
+}
+
+/** Sign-ups taken off the roster when a share ends: the ones made from the ally's server. */
+export function signUpsFromServer<T extends { guildId: string | null }>(
+  rows: readonly T[],
+  discordGuildId: string,
+): T[] {
+  return rows.filter((r) => r.guildId === discordGuildId);
+}
+
+/** Most people DMed about one ended share (keeps the API → bot message under its 10 kB limit). */
+export const SHARE_END_DM_MAX = 300;
+
+/**
+ * Sent by the API (and the bot itself) to `/trigger/share-revoked/:shareId`
+ * once a share has ended: the bot takes the event out of the ally's Discord,
+ * DMs the people taken off the roster and posts the notices.
+ *
+ * - `end`: left (ally) or removed (host); `alliance`: because the alliance ended
+ * - `removedUserIds`: Discord ids of the sign-ups taken off (at most SHARE_END_DM_MAX)
+ * - `removedCount`: how many were taken off in all
+ */
+export interface ShareEndedPayload {
+  end: ShareEnd;
+  alliance: boolean;
+  actorUserId: string | null;
+  removedUserIds: string[];
+  removedCount: number;
+}
+
+export function isShareEndedPayload(x: unknown): x is ShareEndedPayload {
+  const p = x as Partial<ShareEndedPayload> | null;
+  const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length < 40;
+  return (
+    !!p &&
+    typeof p === 'object' &&
+    (p.end === 'left' || p.end === 'removed') &&
+    typeof p.alliance === 'boolean' &&
+    (p.actorUserId === null || id(p.actorUserId)) &&
+    Array.isArray(p.removedUserIds) &&
+    p.removedUserIds.length <= SHARE_END_DM_MAX &&
+    p.removedUserIds.every(id) &&
+    Number.isInteger(p.removedCount) &&
+    (p.removedCount as number) >= 0
+  );
+}
+
+/** "12 sign-ups were", "1 sign-up was", "no sign-ups were". */
+export function signUpCount(n: number): string {
+  if (n === 0) return 'no sign-ups were';
+  return n === 1 ? '1 sign-up was' : `${n} sign-ups were`;
+}
 
 export type ShareResponse = 'accept' | 'decline';
 

@@ -85,14 +85,48 @@ export interface CombatGun {
   requiredTags: string[];
 }
 
+/**
+ * Who fires a gun (v1.63.0), from the game data's own mount list
+ * (`MountingPositions`: MountType, TurretRole, OperatingStations,
+ * IsPilotSlaveable), not from part names:
+ * - `pilot`: the pilot's guns (fixed, gimballed, or a turret the pilot fires);
+ * - `takeover`: a crew turret the pilot can take control of (slave);
+ * - `crew`: a turret only crew fire (manned, or remote from a crew seat);
+ * - `auto`: point defence and autonomous turrets that fire by themselves.
+ */
+export type GunRole = 'pilot' | 'takeover' | 'crew' | 'auto';
+
+export const GUN_ROLE_WORDS: Record<GunRole, string> = {
+  pilot: 'Pilot',
+  takeover: 'Crew turret · pilot can take over',
+  crew: 'Crew turret',
+  auto: 'Automatic (point defence)',
+};
+
 export interface GunSlot {
   /** Stable id: the path of hardpoint names. */
   id: string;
   label: string;
   minSize: number;
   maxSize: number;
-  /** In a crewed or remote turret rather than flown by the pilot. */
+  /** On a turret mount (any kind); turret-only gun copies fit only these. */
   turret: boolean;
+  /** Who fires it (v1.63.0). Older data without it: `turret` ? crew : pilot. */
+  role?: GunRole;
+  /**
+   * `files` = the mount list says who fires it; `inferred` (v1.65.1) = a remote
+   * turret the files give no seat for, decided by the ship's seats (see
+   * `turretSeats`); `guess` = no mount record, decided by part names.
+   */
+  roleSource?: 'files' | 'inferred' | 'guess';
+  /** The role comes from a live community correction (v1.64.0), not the files. */
+  roleCorrected?: boolean;
+  /** The turret or mount position the gun belongs to (its hardpoint), for grouping turret guns. */
+  group?: string;
+  /** That position's item name ("Anvil F7C-M Mk II Ball Turret"), when it's a turret. */
+  groupName?: string | null;
+  /** The port's id in the ship's loadout (`loadout.2.loadout.0.loadout.0`), as the mount list writes it. */
+  port?: string;
   /** The mount the gun sits in (a gimbal), if any. */
   mount: string | null;
   stockGunUuid: string | null;
@@ -342,48 +376,308 @@ export function humanHardpoint(name: string): string {
   return s ? s[0]!.toUpperCase() + s.slice(1) : 'Gun';
 }
 
-/** Every gun port on a ship (pilot and turrets), with the stock gun in it. */
+/** A mount position from the game data (`MountingPositions`). */
+interface MountRecord {
+  PortId?: string;
+  HardpointName?: string;
+  MountType?: string;
+  TurretRole?: string;
+  IsPilotSlaveable?: boolean;
+  OperatingStations?: { Kind?: string }[];
+  Payload?: { PortId?: string; Type?: string; Size?: number; Name?: string; CombatStats?: { Dps?: number } }[];
+}
+
+/**
+ * What the ship's seat list says about a turret (v1.65.1): `own` = a turret
+ * seat named for it; `spare` = a turret seat no turret is named for, left
+ * over for this one; `none` = no turret seat can be its; `shared` = fewer
+ * spare seats than seatless turrets, so it's unclear which they work.
+ */
+export type SeatEvidence = 'own' | 'spare' | 'none' | 'shared';
+
+/**
+ * Who fires the guns at a mount position (v1.63.0). Read from the game data,
+ * in this order: a pilot seat operating it → pilot; point defence → auto;
+ * autonomous → takeover if the pilot can slave it, else auto; a remote turret
+ * the pilot can't take over and that lists no seat → decided by `seat`
+ * (v1.65.1, below); any other turret → takeover if slaveable, else crew;
+ * gimbals and fixed mounts → pilot unless only crew seats operate them. Null
+ * when the record says nothing useful (no mount type, not slaveable): the
+ * caller guesses.
+ *
+ * Remote turrets the pilot can't take over: in every one where the files do
+ * record who fires it (30 of them: F7A and F8C turrets, Freelancer side
+ * cannons, Mustang noses, Starlancer pods…) it is the pilot, and none has a
+ * seat of its own. So one with no seat recorded is the pilot's, unless the
+ * ship's seat list has a turret seat for it (`own` or `spare`): the Hercules
+ * bridge turret and the Paladin's side turrets are crewed, the Lynx's and
+ * Ursa's turrets are worked from the passenger seat. Without `seat` (no seat
+ * list) it stays crew, as before.
+ */
+export function mountRole(m: MountRecord, seat?: SeatEvidence | null): GunRole | null {
+  const kinds = new Set((m.OperatingStations ?? []).map((o) => String(o.Kind ?? '')));
+  const type = m.MountType ?? null;
+  const role = m.TurretRole ?? null;
+  if (kinds.has('Pilot')) return 'pilot';
+  if (type === 'Turret' || role) {
+    if (role === 'Pdc') return 'auto';
+    if (role === 'Autonomous') return m.IsPilotSlaveable ? 'takeover' : 'auto';
+    if (role === 'Remote' && m.IsPilotSlaveable === false && !kinds.size && seat)
+      return seat === 'none' ? 'pilot' : 'crew';
+    return m.IsPilotSlaveable ? 'takeover' : 'crew';
+  }
+  if (type === 'Gimbal' || type === 'Fixed') return kinds.size && !kinds.has('Pilot') ? 'crew' : 'pilot';
+  if (m.IsPilotSlaveable) return 'takeover';
+  return null;
+}
+
+const seatCore = (h: string) => h.toLowerCase().replace(/^hardpoint_/, '');
+
+/** A seat named for a mount: the same name, or the name with `seat_` before or `_seat` after it. */
+const seatIsFor = (seatHp: string, mountHp: string) => {
+  const s = seatCore(seatHp);
+  const m = seatCore(mountHp);
+  return s === m || s === `seat_${m}` || s === `${m}_seat`;
+};
+
+/**
+ * The seat evidence for every turret on a ship that lists no seat in the
+ * mount list (v1.65.1), by mount PortId. Turret seats (Seating.Seats with
+ * Role "Turret") named for a mount are that mount's. Seats named for no
+ * mount are spare: they go first to seatless turrets the pilot can take over
+ * (those always need a gunner), then to the seatless ones the pilot can't
+ * (the Lynx's passenger seat). Ships without a seat list give no evidence.
+ */
+export function turretSeats(ship: Json): Map<string, SeatEvidence> {
+  const out = new Map<string, SeatEvidence>();
+  const seats = ship.Seating?.Seats;
+  if (!Array.isArray(seats)) return out;
+  const turretSeatNames: string[] = seats
+    .filter((x: Json) => x?.Role === 'Turret' && x?.HardpointName)
+    .map((x: Json) => String(x.HardpointName));
+  const mounts = ((Array.isArray(ship.MountingPositions) ? ship.MountingPositions : []) as MountRecord[]).filter(
+    (m) => m.MountType === 'Turret' && m.PortId && m.HardpointName,
+  );
+  const spare = turretSeatNames.filter((x) => !mounts.some((m) => seatIsFor(x, m.HardpointName!)));
+  const seatless = mounts.filter(
+    (m) => !m.OperatingStations?.length && !turretSeatNames.some((x) => seatIsFor(x, m.HardpointName!)),
+  );
+  const left = spare.length - seatless.filter((m) => m.IsPilotSlaveable).length;
+  const unslaved = seatless.filter((m) => m.IsPilotSlaveable === false);
+  const forUnslaved: SeatEvidence = left <= 0 ? 'none' : left >= unslaved.length ? 'spare' : 'shared';
+  for (const m of mounts) {
+    if (m.OperatingStations?.length) continue;
+    if (turretSeatNames.some((x) => seatIsFor(x, m.HardpointName!))) out.set(m.PortId!, 'own');
+    else if (m.IsPilotSlaveable === false) out.set(m.PortId!, forUnslaved);
+  }
+  return out;
+}
+
+/**
+ * Every gun port on a ship (pilot and turrets), with the stock gun in it and
+ * who fires it (`role`, v1.63.0). Each port is matched to the game data's
+ * mount list by its port id (`loadout.2.loadout.0…`, the same indices the
+ * mount list uses); ports with no mount record (rocket pods, bomb racks, a
+ * few Kruger guns) fall back to the old name rule: a turret is crew, the
+ * rest is the pilot's.
+ */
 export function shipGunSlots(ship: Json): GunSlot[] {
+  const mounts = new Map<string, MountRecord>();
+  for (const m of (Array.isArray(ship.MountingPositions) ? ship.MountingPositions : []) as MountRecord[])
+    if (m.PortId) mounts.set(m.PortId, m);
+  const seats = turretSeats(ship);
   const slots: GunSlot[] = [];
   const walk = (
     ports: Json[] | undefined,
     path: string[],
+    portPath: string,
     inTurret: boolean,
     mount: Json | null,
     offered: string[],
+    pos: { rec: MountRecord; name: string | null; id: string } | null,
   ) => {
-    for (const p of ports ?? []) {
+    (ports ?? []).forEach((p, i) => {
       const type = String(p.Type ?? '');
       const types: string[] = (p.CompatibleTypes ?? []).map((t: Json) => String(t.Type ?? ''));
       const here = [...path, String(p.HardpointName ?? '')];
+      const portId = `${portPath ? `${portPath}.` : ''}loadout.${i}`;
+      const rec = mounts.get(portId);
+      const posHere = rec ? { rec, name: str(p.Name), id: here.join('/') } : pos;
       const turretHere =
         inTurret ||
         type.startsWith('TurretBase') ||
         (/turret/i.test(String(p.Name ?? '')) && !/gimbal/i.test(String(p.Name ?? '')));
       if (type.startsWith('WeaponGun') || (types.includes('WeaponGun') && !type.startsWith('Turret'))) {
         const label = humanHardpoint(String((mount ?? p).HardpointName ?? p.HardpointName ?? ''));
+        const seat = posHere ? (seats.get(posHere.rec.PortId ?? '') ?? null) : null;
+        const fromFiles = posHere ? mountRole(posHere.rec, seat) : null;
+        const inferred =
+          !!fromFiles &&
+          !!seat &&
+          posHere!.rec.TurretRole === 'Remote' &&
+          posHere!.rec.IsPilotSlaveable === false &&
+          !posHere!.rec.OperatingStations?.length;
+        const turret = turretHere || posHere?.rec.MountType === 'Turret';
+        const role: GunRole = fromFiles ?? (turretHere ? 'crew' : 'pilot');
         slots.push({
           id: here.join('/'),
           label,
           minSize: num(p.MinSize) ?? num(p.MaxSize) ?? 0,
           maxSize: num(p.MaxSize) ?? 0,
-          turret: turretHere,
+          turret,
+          role,
+          roleSource: fromFiles ? (inferred ? 'inferred' : 'files') : 'guess',
+          group: posHere?.id ?? here[0]!,
+          port: portId,
+          groupName: turret ? (posHere?.name ?? null) : null,
           mount: mount ? str(mount.Name) : null,
           stockGunUuid: type.startsWith('WeaponGun') ? str(p.UUID) : null,
           requiredTags: tagList(p.RequiredTags),
           offeredTags: [...new Set([...offered, ...tagList(p.PortTags)])],
         });
-        continue;
+        return;
       }
       const isMount = type.startsWith('Turret.') && types.includes('WeaponGun');
-      walk(p.Loadout, here, turretHere && !isMount ? true : turretHere, isMount ? p : mount, [
-        ...offered,
-        ...tagList(p.PortTags),
-      ]);
-    }
+      walk(
+        p.Loadout,
+        here,
+        portId,
+        turretHere && !isMount ? true : turretHere,
+        isMount ? p : mount,
+        [...offered, ...tagList(p.PortTags)],
+        posHere,
+      );
+    });
   };
-  walk(ship.Loadout, [], false, null, tagList(ship.PortTags));
+  walk(ship.Loadout, [], '', false, null, tagList(ship.PortTags), null);
   return slots;
+}
+
+// ── Weapon audit (v1.63.0) ──────────────────────────────────────────────────
+
+export type WeaponAuditKind = 'missing-weapon' | 'guessed-turret' | 'role-differs' | 'inferred-unsure';
+
+export interface WeaponAuditIssue {
+  kind: WeaponAuditKind;
+  /**
+   * `problem`: our reading and the files disagree, or a gun is missing (the
+   * admin feed hears about these). `check` (v1.64.1): we agree with the files
+   * but the answer rests on a gap in them; worth confirming in game.
+   */
+  severity: 'problem' | 'check';
+  /** The hardpoint path or mount it's about. */
+  where: string;
+  detail: string;
+}
+
+export interface ShipWeaponAudit {
+  className: string;
+  name: string;
+  issues: WeaponAuditIssue[];
+}
+
+const isGunPayload = (p: { Type?: string }) => String(p.Type ?? '').startsWith('WeaponGun');
+
+/** The mount on the other side (Left ↔ Right in its hardpoint name), if there is one. */
+function mirrorOf(m: MountRecord, records: readonly MountRecord[]): MountRecord | null {
+  const hp = m.HardpointName ?? '';
+  const swap = (x: string) =>
+    x.replace(/left|right/gi, (w) => {
+      const to = /left/i.test(w) ? 'right' : 'left';
+      return w[0] === w[0]!.toUpperCase() ? to[0]!.toUpperCase() + to.slice(1) : to;
+    });
+  const other = swap(hp);
+  if (other === hp) return null;
+  return records.find((r) => r.HardpointName === other) ?? null;
+}
+
+/**
+ * Checks our reading of a ship's guns against the game data's own mount list
+ * (v1.63.0). What it reports:
+ * - `missing-weapon`: the mount list has a gun we found no port for;
+ * - `guessed-turret`: a turret gun with no mount record, so who fires it is a
+ *   guess from part names (always "crew");
+ * - `role-differs`: the files' own pilot rule disagrees with ours for a mount
+ *   in a way we haven't explained. The files count a mount's guns as the
+ *   pilot's unless it is marked not slaveable (`Weaponry.PilotDps` is exactly
+ *   that sum). We differ on purpose in two cases, which aren't reported: a
+ *   pilot seat firing a mount marked not slaveable (the F8C's turret, the
+ *   F7A Mk II's, the Wildfire's centre gun: ours = pilot), and point defence
+ *   (ours = automatic, never the pilot's).
+ * - `inferred-unsure` (severity `check`, v1.65.1): a turret whose role was
+ *   inferred from the ship's seats (no seat in the mount list) where the
+ *   evidence is weak: its mirror twin (Left ↔ Right) is marked differently
+ *   (the Reliant Kore's wing tips), it was given a spare turret seat (one
+ *   named for no turret, like the Heartseeker Mk I's co-pilot seat), or
+ *   there are fewer spare turret seats than seatless turrets. Worth
+ *   confirming in game.
+ * No `problem` issues means our reading agrees with the files.
+ */
+export function auditShipWeapons(ship: Json): ShipWeaponAudit {
+  const issues: WeaponAuditIssue[] = [];
+  const slots = shipGunSlots(ship);
+  const byPort = new Map(slots.filter((x) => x.port).map((x) => [x.port!, x]));
+  const records = (Array.isArray(ship.MountingPositions) ? ship.MountingPositions : []) as MountRecord[];
+  const seats = turretSeats(ship);
+  for (const m of records) {
+    const guns = (m.Payload ?? []).filter(isGunPayload);
+    if (!guns.length) continue;
+    const where = m.HardpointName ?? m.PortId ?? '?';
+    for (const g of guns)
+      if (g.PortId && !byPort.has(g.PortId))
+        issues.push({
+          kind: 'missing-weapon',
+          severity: 'problem',
+          where,
+          detail: `${g.Name ?? 'A gun'} (S${g.Size ?? '?'}) is in the mount list but not on our ship page.`,
+        });
+    // Our role for this mount as the ship page has it (it knows the turret's port type).
+    const role = guns.map((g) => (g.PortId ? byPort.get(g.PortId)?.role : undefined)).find(Boolean) ?? mountRole(m);
+    const filesPilot = m.IsPilotSlaveable !== false;
+    const oursPilot = role === 'pilot' || role === 'takeover';
+    const explained = (role === 'pilot' && m.IsPilotSlaveable === false) || (role === 'auto' && m.TurretRole === 'Pdc');
+    if (role && filesPilot !== oursPilot && !explained)
+      issues.push({
+        kind: 'role-differs',
+        severity: 'problem',
+        where,
+        detail: `We say ${GUN_ROLE_WORDS[role].toLowerCase()}; the files count it as ${filesPilot ? '' : 'not '}the pilot's (${m.MountType ?? 'no mount type'}${m.TurretRole ? `, ${m.TurretRole}` : ''}).`,
+      });
+    const slot = guns.map((g) => (g.PortId ? byPort.get(g.PortId) : undefined)).find(Boolean);
+    if (slot?.roleSource === 'inferred') {
+      const twin = mirrorOf(m, records);
+      const evidence = seats.get(m.PortId ?? '');
+      const why =
+        evidence === 'shared'
+          ? 'fewer spare turret seats than turrets without one'
+          : evidence === 'spare'
+            ? 'only because a spare turret seat (named for no turret) is taken to be its gunner\u2019s'
+            : twin && (twin.IsPilotSlaveable !== m.IsPilotSlaveable || twin.TurretRole !== m.TurretRole)
+              ? `its twin ${twin.HardpointName} is marked ${twin.IsPilotSlaveable ? 'as one the pilot can take over' : 'differently'}`
+              : null;
+      if (why)
+        issues.push({
+          kind: 'inferred-unsure',
+          severity: 'check',
+          where,
+          detail: `No seat recorded; counted as ${GUN_ROLE_WORDS[slot.role ?? 'crew'].toLowerCase()} from the ship's seats, but ${why}.`,
+        });
+    }
+  }
+  for (const x of slots)
+    if (x.roleSource === 'guess' && x.turret && x.stockGunUuid)
+      issues.push({
+        kind: 'guessed-turret',
+        severity: 'problem',
+        where: x.id,
+        detail: 'No mount record for this turret gun: counted as a crew gun by its name.',
+      });
+  return { className: String(ship.ClassName ?? ''), name: String(ship.Name ?? ''), issues };
+}
+
+/** Who fires a slot, for data built before v1.63.0 too. */
+export function slotRole(slot: GunSlot): GunRole {
+  return slot.role ?? (slot.turret ? 'crew' : 'pilot');
 }
 
 function shipFlight(s: Json): ShipFlight | null {

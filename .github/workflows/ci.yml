@@ -1,7 +1,8 @@
 # Checks every push and pull request: the code is formatted (Prettier), the
 # shared package builds and its tests pass, the scripts' tests pass (release
 # notes, section map and CODEOWNERS, schema safety), every app type-checks,
-# the API's tests pass against a real Postgres, and the website builds. A red
+# the API's and the game data worker's tests pass against a real Postgres, and
+# the website builds. A red
 # check on a pull request means don't merge yet.
 name: Checks
 
@@ -64,6 +65,12 @@ jobs:
 
       - name: API tests
         run: npm test -w @dem/api
+
+      # After the API tests: these drop and rebuild the scdata schemas in the same database.
+      - name: Game data worker tests
+        run: npm test -w @dem/sc-data
+        env:
+          SC_DATA_TEST_DATABASE_URL: postgres://dem:dem_test_password@localhost:5433/dem_test
 
       - name: Build the website
         run: npm run build -w @dem/web

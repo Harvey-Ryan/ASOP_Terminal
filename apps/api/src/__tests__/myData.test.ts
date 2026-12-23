@@ -70,6 +70,92 @@ async function world() {
   await prisma.wikeloProgress.create({
     data: { discordId: d, missionId: 'mission-f7', ticked: JSON.stringify(['favor']), completedAt: null },
   });
+  // v1.69.0: the desktop app's in-game heartbeat.
+  await prisma.desktopPresence.create({
+    data: { discordId: d, sharing: true, inGame: true, since: new Date(), lastSeen: new Date(), deviceId: 'dev' },
+  });
+  // v1.74.0: a help call of theirs (someone else on the way), and one they answered.
+  const theirCall = await prisma.helpCall.create({
+    data: { discordId: d, username: 'Rook', kind: 'medic', system: 'Stanton', place: 'Daymar', handle: 'Rook_RSI' },
+  });
+  await prisma.helpOnIt.create({ data: { helpCallId: theirCall.id, discordId: '999000111', username: 'Helper' } });
+  const otherCall = await prisma.helpCall.create({ data: { discordId: '999000222', username: 'Caller' } });
+  await prisma.helpOnIt.create({ data: { helpCallId: otherCall.id, discordId: d, username: 'Rook' } });
+  // v1.75.0: a party they lead with one other member, and an invite to them.
+  const party = await prisma.party.create({ data: { code: 'RKP7QM', leaderId: d } });
+  await prisma.partyMember.create({
+    data: { discordId: d, partyId: party.id, username: 'Rook', squad: 'A', vitals: { health: 90 } },
+  });
+  await prisma.partyMember.create({
+    data: { discordId: '999000333', partyId: party.id, username: 'Mate', joinedAt: new Date(Date.now() + 1000) },
+  });
+  await prisma.partyAsk.create({
+    data: {
+      kind: 'invite',
+      fromId: '999000444',
+      fromName: 'Inviter',
+      toId: d,
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+  await prisma.partyEvent.create({
+    data: { partyId: party.id, kind: 'emote', what: 'o7', fromId: d, fromName: 'Rook', toId: '999000333' },
+  });
+  // Partner API (v1.80.0): a partner they added, its key, an event they shared, a proposal they
+  // answered, and a stored answer to a sign-up a partner made for them.
+  const partner = await prisma.partner.create({
+    data: { hostGuildId: guild.id, name: 'Toad Corp', tag: 'TOAD', createdById: d },
+  });
+  await prisma.partnerKey.create({
+    data: {
+      partnerId: partner.id,
+      prefix: 'abcd1234',
+      tokenHash: 'hash-of-a-partner-key',
+      label: 'Toad bot',
+      createdById: d,
+    },
+  });
+  await prisma.partnerEventShare.create({ data: { eventId: coming.id, partnerId: partner.id, changedById: d } });
+  await prisma.partnerProposal.create({
+    data: { partnerId: partner.id, name: 'Joint op', startTime: new Date(), status: 'REJECTED', reviewedById: d },
+  });
+  await prisma.partnerIdempotency.create({
+    data: {
+      partnerId: partner.id,
+      key: 'partner-key-1',
+      requestHash: 'h',
+      statusCode: 201,
+      response: '{}',
+      discordId: d,
+    },
+  });
+  // Overlay tabs (writes): a job taken from the overlay.
+  await prisma.desktopActionLog.create({
+    data: {
+      discordId: d,
+      tokenId: 'dev',
+      action: 'job.take',
+      targetType: 'job',
+      targetId: 'job1',
+      guildId: guild.guildId,
+      result: 'ok',
+      httpStatus: 200,
+      ref: 'REF123',
+      idempotencyKey: 'key-12345678',
+      storedResponse: { success: true },
+    },
+  });
+  // v1.70.0: a signed-in device and a one-time website link it asked for.
+  await prisma.desktopToken.create({
+    data: {
+      userId: user.id,
+      tokenHash: 'hash-of-rooks-device',
+      label: "Rook's PC",
+      webLinks: {
+        create: { codeHash: 'hash-of-a-web-link', path: '/dashboard/jobs', expiresAt: new Date(Date.now() + 60_000) },
+      },
+    },
+  });
   // v1.56.0: assistant counts, a flagged question and the privacy notice.
   await prisma.aiUsage.create({
     data: {
@@ -206,7 +292,32 @@ describe('your data', () => {
     expect(data.corrections.sent[0]).toMatchObject({ recordName: 'Arbor MH1', value: 2400, creditName: 'Rook' });
     expect(data.corrections.confirmed).toHaveLength(1);
     expect(data.corrections.dataReviewerSince).not.toBeNull();
+    expect(data.desktopApps.inGamePresence).toMatchObject({ sharing: true, inGame: true });
+    expect(data.desktopApps.helpCalls).toEqual([
+      expect.objectContaining({ kind: 'medic', place: 'Daymar', handle: 'Rook_RSI', peopleOnTheirWay: 1 }),
+    ]);
+    expect(JSON.stringify(data.desktopApps.helpCalls)).not.toContain('Helper');
+    expect(data.desktopApps.helpCallsYouAnswered).toHaveLength(1);
+    expect(data.desktopApps.party).toMatchObject({ squad: 'A', vitals: { health: 90 }, party: { code: 'RKP7QM' } });
+    expect(data.desktopApps.partiesYouLead).toEqual([expect.objectContaining({ code: 'RKP7QM' })]);
+    expect(data.desktopApps.partyAsks).toEqual([expect.objectContaining({ kind: 'invite', fromYou: false })]);
+    expect(JSON.stringify(data.desktopApps.partyAsks)).not.toContain('999000444');
+    expect(data.desktopApps.partyCallsYouSent).toEqual([expect.objectContaining({ kind: 'emote', what: 'o7' })]);
+    expect(data.desktopApps.devices).toEqual([
+      expect.objectContaining({ label: "Rook's PC", webLinks: [expect.objectContaining({ path: '/dashboard/jobs' })] }),
+    ]);
+    expect(res.text).not.toMatch(/hash-of-/);
+    expect(data.desktopApps.actionsFromYourApps).toEqual([
+      expect.objectContaining({ action: 'job.take', targetId: 'job1', result: 'ok', ref: 'REF123' }),
+    ]);
     expect(data.briefingsLastEditedByYou).toEqual([expect.objectContaining({ eventId: expect.any(String) })]);
+    expect(data.partnerApi).toMatchObject({
+      partnersAdded: [{ name: 'Toad Corp', tag: 'TOAD' }],
+      keysMade: [{ label: 'Toad bot', prefix: 'abcd1234', partner: { tag: 'TOAD' } }],
+      eventSharesChanged: [{ eventId: w.coming.id, status: 'ACTIVE', partner: { tag: 'TOAD' } }],
+      proposalsAnswered: [{ name: 'Joint op', status: 'REJECTED', partner: { tag: 'TOAD' } }],
+    });
+    expect(res.text).not.toContain('hash-of-a-partner-key');
     expect(res.text).not.toMatch(/SECRET-ACCESS|SECRET-REFRESH/);
     expect(res.text).not.toContain(w.user.calendarToken!);
   });
@@ -237,6 +348,31 @@ describe('your data', () => {
     expect(await prisma.fleetShip.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.fleetOwner.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.wikeloProgress.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.desktopPresence.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.desktopActionLog.count({ where: { discordId: d } })).toBe(0);
+    for (const [model, field] of [
+      ['partner', 'createdById'],
+      ['partnerKey', 'createdById'],
+      ['partnerEventShare', 'changedById'],
+      ['partnerProposal', 'reviewedById'],
+    ] as const) {
+      const db = prisma as unknown as Record<string, { count(a: unknown): Promise<number> }>;
+      expect(await db[model]!.count({ where: { [field]: d } }), model).toBe(0);
+      expect(await db[model]!.count({ where: { [field]: ghost } }), model).toBe(1);
+    }
+    expect(await prisma.partnerIdempotency.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.helpCall.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.helpOnIt.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.helpOnIt.count({ where: { discordId: '999000111' } })).toBe(0); // went with their call
+    expect(await prisma.partyMember.count({ where: { discordId: d } })).toBe(0);
+    expect(await prisma.party.count({ where: { leaderId: d } })).toBe(0);
+    expect(await prisma.party.findUniqueOrThrow({ where: { code: 'RKP7QM' } })).toMatchObject({
+      leaderId: '999000333',
+    });
+    expect(await prisma.partyAsk.count({ where: { toId: d } })).toBe(0);
+    expect(await prisma.partyEvent.count({ where: { fromId: d } })).toBe(0);
+    expect(await prisma.desktopToken.count({ where: { userId: w.user.id } })).toBe(0);
+    expect(await prisma.desktopWebLink.count({ where: { codeHash: 'hash-of-a-web-link' } })).toBe(0);
     expect(await prisma.aiUsage.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.aiFlag.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.aiNoticeSeen.count({ where: { discordId: d } })).toBe(0);

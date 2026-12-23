@@ -8,7 +8,7 @@
 //
 // No Node or browser APIs here: it runs everywhere.
 
-export type ErrorSource = 'api' | 'bot' | 'web' | 'sc-data';
+export type ErrorSource = 'api' | 'bot' | 'web' | 'sc-data' | 'desktop';
 export type ErrorLevel = 'error' | 'warn';
 
 export interface ErrorInput {
@@ -85,6 +85,7 @@ export function normaliseMessage(message: string): string {
 /** The first stack frame in our own code (not node_modules / node internals), without line numbers. */
 export function firstAppFrame(stack: string | null | undefined): string {
   if (!stack) return '';
+  if (stack.includes('Traceback (most recent call last)')) return pythonAppFrame(stack);
   for (const line of stack.split('\n').slice(1)) {
     const l = line.trim();
     if (!l || /node_modules|node:internal|\(node:|<anonymous>|chrome-extension:/.test(l)) continue;
@@ -101,6 +102,22 @@ export function firstAppFrame(stack: string | null | undefined): string {
     return `${fn}@${name}`;
   }
   return '';
+}
+
+/**
+ * A Python traceback (the desktop app) lists the innermost call last, so the
+ * frame is the last one in the app's own code (not the standard library or
+ * site-packages): "fn@module".
+ */
+function pythonAppFrame(stack: string): string {
+  let frame = '';
+  for (const m of stack.matchAll(/File "([^"]+)", line \d+, in (\S+)/g)) {
+    const path = m[1]!;
+    if (/[\\/](?:site-packages|Lib|lib[\\/]python[\d.]+)[\\/]|^<frozen /.test(path)) continue;
+    const name = (path.split(/[/\\]/).pop() ?? '').replace(/\.pyc?$/, '');
+    frame = `${m[2]}@${name}`;
+  }
+  return frame;
 }
 
 /** FNV-1a, 2 × 32 bits, as 16 hex characters. Stable everywhere; not for security. */

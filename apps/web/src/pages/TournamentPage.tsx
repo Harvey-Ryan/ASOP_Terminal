@@ -62,18 +62,21 @@ export function TournamentPage() {
     enabled: !!selectedId && !!guildId,
   });
 
+  // "Hide tournament ELO" comes from my-permissions, which every member gets;
+  // the API refuses the ELO routes while it is on. Until it is known, nothing
+  // ELO is shown or asked for.
+  const { data: permissions } = useQuery({
+    queryKey: ['my-permissions', guildId],
+    queryFn: () => settingsApi.getMyPermissions(guildId!),
+    enabled: !!guildId,
+  });
+  const hideElo = permissions ? (permissions.tournamentHideElo ?? false) : true;
+
   const { data: rankings } = useQuery({
     queryKey: ['tournament-rankings', guildId],
     queryFn: () => tournamentApi.getRankings(guildId!),
-    enabled: !!guildId && tab === 'rankings',
+    enabled: !!guildId && tab === 'rankings' && !hideElo,
   });
-
-  const { data: guildSettings } = useQuery({
-    queryKey: ['guild-settings', guildId],
-    queryFn: () => settingsApi.getSettings(guildId!),
-    enabled: !!guildId,
-  });
-  const hideElo = guildSettings?.tournamentHideElo ?? false;
 
   // ── Mutations ─────────────────────────────────────────────────────────────
 
@@ -470,7 +473,7 @@ function TournamentDetail({
   const { data: eloSummary } = useQuery({
     queryKey: ['elo-summary', detail.id],
     queryFn: () => tournamentApi.getEloSummary(guildId, detail.id),
-    enabled: detail.status === 'COMPLETED',
+    enabled: detail.status === 'COMPLETED' && !hideElo,
   });
 
   const canEdit = isManager && (detail.status === 'DRAFT' || detail.status === 'REGISTRATION');
@@ -521,7 +524,7 @@ function TournamentDetail({
       )}
 
       {/* Linked seasons */}
-      {detail.seasons && detail.seasons.length > 0 && (
+      {!hideElo && detail.seasons && detail.seasons.length > 0 && (
         <SeasonStandingsSection guildId={guildId} seasons={detail.seasons} />
       )}
 

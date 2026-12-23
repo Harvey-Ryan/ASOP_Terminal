@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { prisma } from './prisma.js';
 import { lockEvent, fillFromWaitlist, announceWaitlistMoves } from './waitlist.js';
 import { triggerBot } from './triggerBot.js';
-import { parseTicked, type WaitlistMove } from '@dem/shared';
+import { nextPartyLeader, parseTicked, type WaitlistMove } from '@dem/shared';
 
 export const DELETED_NAME = 'Deleted member';
 
@@ -74,6 +74,18 @@ export async function exportMyData(userId: string) {
     aiUsage,
     aiFlags,
     aiNotice,
+    desktopDevices,
+    ownedBlueprints,
+    blueprintSharing,
+    overlayAcks,
+    presence,
+    desktopActions,
+    helpCalls,
+    helpOnIt,
+    partyMember,
+    partiesLed,
+    partyAsks,
+    partyEvents,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
@@ -242,6 +254,103 @@ export async function exportMyData(userId: string) {
       select: { guildId: true, question: true, reason: true, createdAt: true },
     }),
     prisma.aiNoticeSeen.findUnique({ where: { discordId: d } }),
+    // Desktop link (v1.66.0): devices without their token, synced blueprints, sharing, dismissed alerts.
+    prisma.desktopToken.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        label: true,
+        appVersion: true,
+        scopes: true,
+        createdAt: true,
+        lastUsedAt: true,
+        revokedAt: true,
+        // One login (v1.70.0): one-time website sign-in links the device asked for (never the code).
+        webLinks: {
+          orderBy: { createdAt: 'asc' },
+          select: { path: true, createdAt: true, expiresAt: true, usedAt: true },
+        },
+      },
+    }),
+    prisma.ownedBlueprint.findMany({
+      where: { discordId: d },
+      orderBy: { nameKey: 'asc' },
+      select: { displayName: true, blueprintUuid: true, owned: true, changedAt: true, source: true, channel: true },
+    }),
+    prisma.blueprintSharing.findUnique({ where: { discordId: d } }),
+    prisma.overlayAlertAck.findMany({ where: { discordId: d }, select: { alertId: true, ackedAt: true } }),
+    // Home panels (v1.69.0): the in-game heartbeat, if they turned sharing on.
+    prisma.desktopPresence.findUnique({
+      where: { discordId: d },
+      select: { sharing: true, inGame: true, since: true, lastSeen: true },
+    }),
+    // Overlay tabs (writes): what their apps did as them (90 days). The stored answers (24 h, for
+    // replaying a repeated key) aren't exported: they can name other people, and are cleared after a day.
+    prisma.desktopActionLog.findMany({
+      where: { discordId: d },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        createdAt: true,
+        action: true,
+        targetType: true,
+        targetId: true,
+        guildId: true,
+        result: true,
+        httpStatus: true,
+        ref: true,
+      },
+    }),
+    // Help calls (v1.74.0): their calls (who answered is counted, not named) and calls they answered.
+    prisma.helpCall.findMany({
+      where: { discordId: d },
+      orderBy: { openedAt: 'asc' },
+      select: {
+        kind: true,
+        system: true,
+        place: true,
+        ship: true,
+        seenAt: true,
+        handle: true,
+        shard: true,
+        vitals: true,
+        vitalsAt: true,
+        openedAt: true,
+        closedAt: true,
+        closedWhy: true,
+        _count: { select: { onIt: true } },
+      },
+    }),
+    prisma.helpOnIt.findMany({
+      where: { discordId: d },
+      orderBy: { at: 'asc' },
+      select: { helpCallId: true, at: true },
+    }),
+    // Parties (v1.75.0): their membership (with what their app last sent), parties they lead, asks from or to them.
+    prisma.partyMember.findUnique({
+      where: { discordId: d },
+      select: {
+        squad: true,
+        squadLead: true,
+        joinedAt: true,
+        lastSeen: true,
+        away: true,
+        vitals: true,
+        vitalsAt: true,
+        party: { select: { code: true } },
+      },
+    }),
+    prisma.party.findMany({ where: { leaderId: d }, select: { code: true, private: true, createdAt: true } }),
+    prisma.partyAsk.findMany({
+      where: { OR: [{ fromId: d }, { toId: d }] },
+      orderBy: { at: 'asc' },
+      select: { kind: true, fromId: true, toId: true, at: true, expiresAt: true },
+    }),
+    // Crew calls, emotes and callouts they sent (kept 2 minutes).
+    prisma.partyEvent.findMany({
+      where: { fromId: d },
+      orderBy: { id: 'asc' },
+      select: { kind: true, what: true, toSquad: true, at: true },
+    }),
   ]);
 
   // Trades on their listings, with the whole conversation (it's theirs too).
@@ -256,6 +365,24 @@ export async function exportMyData(userId: string) {
         select: { tradeId: true, senderUsername: true, body: true, createdAt: true },
       })
     : [];
+
+  // Partner API (v1.80.0): what they did as a host server's admin or event creator.
+  // Sign-ups made through a partner are in events (partnerId on each).
+  const [partnersAdded, partnerKeysMade, partnerSharesChanged, partnerProposalsAnswered] = await Promise.all([
+    prisma.partner.findMany({ where: { createdById: d }, select: { name: true, tag: true, createdAt: true } }),
+    prisma.partnerKey.findMany({
+      where: { createdById: d },
+      select: { label: true, prefix: true, createdAt: true, revokedAt: true, partner: { select: { tag: true } } },
+    }),
+    prisma.partnerEventShare.findMany({
+      where: { changedById: d },
+      select: { eventId: true, status: true, updatedAt: true, partner: { select: { tag: true } } },
+    }),
+    prisma.partnerProposal.findMany({
+      where: { reviewedById: d },
+      select: { name: true, status: true, reviewedAt: true, partner: { select: { tag: true } } },
+    }),
+  ]);
 
   return {
     about:
@@ -349,6 +476,30 @@ export async function exportMyData(userId: string) {
       updatedAt: b.updatedAt,
     })),
     problemsLogged: { errors, websiteRequestsLogged: requests },
+    partnerApi: {
+      about:
+        'Partner API changes you made for a server: partners added, their keys (never the key itself), events shared or taken back, proposals answered.',
+      partnersAdded,
+      keysMade: partnerKeysMade,
+      eventSharesChanged: partnerSharesChanged,
+      proposalsAnswered: partnerProposalsAnswered,
+    },
+    desktopApps: {
+      about: 'Desktop apps signed in to ASOP as you (their sign-in keys are never shown), and what they sent.',
+      devices: desktopDevices,
+      ownedBlueprints,
+      blueprintsHiddenFromServers: JSON.parse(blueprintSharing?.hiddenGuildIds ?? '[]') as string[],
+      overlayAlertsDismissed: overlayAcks,
+      inGamePresence: presence,
+      actionsFromYourApps: desktopActions,
+      helpCalls: helpCalls.map(({ _count, ...c }) => ({ ...c, peopleOnTheirWay: _count.onIt })),
+      helpCallsYouAnswered: helpOnIt,
+      party: partyMember,
+      partiesYouLead: partiesLed,
+      // Other people's ids are left out: only whether it was from or to you.
+      partyCallsYouSent: partyEvents,
+      partyAsks: partyAsks.map((a) => ({ kind: a.kind, fromYou: a.fromId === d, at: a.at, expiresAt: a.expiresAt })),
+    },
   };
 }
 
@@ -469,6 +620,34 @@ export async function deleteMyData(userId: string): Promise<DeleteResult> {
       // ── Fleet, tournaments, jobs ──
       await tx.fleetOwner.deleteMany({ where: { discordId: d } }); // its ships go with it
       await tx.wikeloProgress.deleteMany({ where: { discordId: d } });
+      // Desktop link (v1.66.0): devices signed out and forgotten, synced data gone.
+      await tx.desktopToken.deleteMany({ where: { userId } });
+      await tx.deviceAuthRequest.deleteMany({ where: { approvedByUserId: userId } });
+      await tx.ownedBlueprint.deleteMany({ where: { discordId: d } });
+      await tx.blueprintSharing.deleteMany({ where: { discordId: d } });
+      await tx.blueprintSyncBatch.deleteMany({ where: { discordId: d } });
+      await tx.overlayAlertAck.deleteMany({ where: { discordId: d } });
+      await tx.desktopPresence.deleteMany({ where: { discordId: d } });
+      await tx.desktopActionLog.deleteMany({ where: { discordId: d } });
+      // Partner API (v1.80.0): who added partners, made keys, shared events or answered proposals
+      // becomes the pseudonym; stored answers to partner sign-ups for them go.
+      await tx.partner.updateMany({ where: { createdById: d }, data: { createdById: ghost } });
+      await tx.partnerKey.updateMany({ where: { createdById: d }, data: { createdById: ghost } });
+      await tx.partnerEventShare.updateMany({ where: { changedById: d }, data: { changedById: ghost } });
+      await tx.partnerProposal.updateMany({ where: { reviewedById: d }, data: { reviewedById: ghost } });
+      await tx.partnerIdempotency.deleteMany({ where: { discordId: d } });
+      // Help calls (v1.74.0): their calls (with who answered them) and their "on my way"s.
+      await tx.helpCall.deleteMany({ where: { discordId: d } });
+      await tx.helpOnIt.deleteMany({ where: { discordId: d } });
+      // Parties (v1.75.0): out of their party, the lead of any party passed on (or the party ends), asks gone.
+      await tx.partyMember.deleteMany({ where: { discordId: d } });
+      for (const p of await tx.party.findMany({ where: { leaderId: d }, include: { members: true } })) {
+        const next = nextPartyLeader(p.members, d);
+        if (next) await tx.party.update({ where: { id: p.id }, data: { leaderId: next } });
+        else await tx.party.delete({ where: { id: p.id } });
+      }
+      await tx.partyAsk.deleteMany({ where: { OR: [{ fromId: d }, { toId: d }] } });
+      await tx.partyEvent.deleteMany({ where: { OR: [{ fromId: d }, { toId: d }] } });
       // AI assistant (v1.56.0): their counts, flagged questions and notice go.
       await tx.aiUsage.deleteMany({ where: { discordId: d } });
       await tx.aiFlag.deleteMany({ where: { discordId: d } });

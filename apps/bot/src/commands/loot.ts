@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import type { ChatInputCommandInteraction } from 'discord.js';
+import { gearPickCount } from '@dem/shared';
 import { prisma } from '../db.js';
 
 export const data = new SlashCommandBuilder()
@@ -69,7 +70,8 @@ async function handleStatus(interaction: ChatInputCommandInteraction) {
   if (session.method === 'SNAKE_DRAFT' && session.draftStarted) {
     const draftOrder: string[] = JSON.parse(session.draftOrder);
     if (draftOrder.length > 0) {
-      const pos = session.items.reduce((n, i) => n + i.assignments.length, 0) + session.skipCount;
+      // Gear picks only: commodity lines go out by the commodity roll
+      const pos = gearPickCount(session.items) + session.skipCount;
       const n = draftOrder.length;
       const round = Math.floor(pos / n);
       const idx = pos % n;

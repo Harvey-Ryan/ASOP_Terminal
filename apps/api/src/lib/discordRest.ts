@@ -245,6 +245,15 @@ export async function getGuildMember(
   });
 }
 
+/**
+ * A server member from cache only (fresh, or a recent answer up to STALE_MAX_MS):
+ * never calls Discord. Undefined when nothing usable is cached.
+ */
+export function peekGuildMember(guildId: string, userId: string): MemberLookup | undefined {
+  const cached = members.get(`${guildId}:${userId}`);
+  return usable(cached) ? toLookup(cached!.value) : undefined;
+}
+
 /** Display names (nickname, else global name, else username) for these users; skips any Discord can't give right now. */
 export async function getMemberNames(guildId: string, userIds: readonly string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();

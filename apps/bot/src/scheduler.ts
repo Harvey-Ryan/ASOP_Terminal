@@ -8,6 +8,7 @@ import { client } from './client.js';
 import {
   setupDiscordForEvent,
   setupDiscordForShare,
+  revokeDiscordShare,
   endEvent,
   deleteEventVcs,
   createVcsForEvent,
@@ -90,6 +91,7 @@ const LIFECYCLE_CHECKS: [string, () => Promise<void>][] = [
 const POSTING_CHECKS: [string, () => Promise<void>][] = [
   ['checkPendingDiscordSetup', checkPendingDiscordSetup],
   ['checkPendingShareSetup', checkPendingShareSetup],
+  ['checkEndedShareCleanup', checkEndedShareCleanup],
   ['checkReminders', checkReminders],
   ['checkTournamentReminders', checkTournamentReminders],
   ['refreshStatusEmbeds', () => refreshStatusEmbeds()],
@@ -735,16 +737,20 @@ async function checkLootPromptTimeout() {
 // on an ACCEPTED share == no setup has ever been attempted via the new code path.
 // Legacy rows (created before shareId was added) get their shareId backfilled on the
 // first successful call to setupDiscordForShare, so they stop appearing here.
+//
+// v1.71.1: also a copy that has no post (set up while that server had no event
+// forum, or its post was deleted). setupDiscordForShare adds the post.
 
 export async function checkPendingShareSetup() {
   const now = new Date();
   const orphaned = await prisma.eventGuildShare.findMany({
     where: {
       status: 'ACCEPTED',
-      allianceGuild: null, // no linked EventAllianceGuild yet
+      // No linked EventAllianceGuild yet, or one without a post
+      OR: [{ allianceGuild: null }, { allianceGuild: { is: { threadId: null } } }],
       event: { status: { notIn: ['COMPLETED', 'ENDED', 'CANCELLED'] } },
       setupAttempts: { lt: SETUP_MAX_ATTEMPTS },
-      OR: [{ nextSetupAt: null }, { nextSetupAt: { lte: now } }],
+      AND: [{ OR: [{ nextSetupAt: null }, { nextSetupAt: { lte: now } }] }],
     },
     take: 5, // cap per tick to avoid Discord rate-limits
     orderBy: [{ nextSetupAt: { sort: 'asc', nulls: 'first' } }, { invitedAt: 'asc' }],
@@ -755,7 +761,7 @@ export async function checkPendingShareSetup() {
     await setupDiscordForShare(share.id).catch((err) =>
       console.error(`[bot] checkPendingShareSetup: setup failed for share ${share.id}:`, err),
     );
-    const done = (await prisma.eventAllianceGuild.count({ where: { shareId: share.id } })) > 0;
+    const done = (await prisma.eventAllianceGuild.count({ where: { shareId: share.id, threadId: { not: null } } })) > 0;
     const next = afterSetupAttempt(done, share.setupAttempts, new Date());
     if (done && share.setupAttempts === 0) continue;
     await prisma.eventGuildShare.update({
@@ -764,9 +770,36 @@ export async function checkPendingShareSetup() {
     });
     if (next.gaveUp) {
       console.warn(
-        `[bot] Giving up on posting share ${share.id} (event ${share.eventId}) after ${next.setupAttempts} attempts — is the bot still in that server?`,
+        `[bot] Giving up on posting share ${share.id} (event ${share.eventId}) after ${next.setupAttempts} attempts — is the bot still in that server, and can it post in (or make) its event forum?`,
       );
     }
+  }
+}
+
+// ── Clean up Discord copies of shares that ended (v1.71.0) ────────────────────
+// When an ally leaves an event or the host removes it, the API tells the bot to
+// take the event out of the ally's Discord (/trigger/share-revoked). If the bot
+// was down or the call failed, the ally's thread and Discord event would stay:
+// this picks them up after a few minutes. Only open events, so an old revoke
+// never posts in a long-finished thread. revokeDiscordShare claims the record
+// first, so this and a late trigger never both post.
+
+export async function checkEndedShareCleanup() {
+  const leftovers = await prisma.eventGuildShare.findMany({
+    where: {
+      status: { in: ['LEFT', 'REMOVED', 'DECLINED'] },
+      allianceGuild: { isNot: null },
+      respondedAt: { lte: new Date(Date.now() - 5 * 60_000) },
+      event: { status: { in: ['PENDING', 'ACTIVE'] } },
+    },
+    select: { id: true },
+    take: 5, // cap per tick to avoid Discord rate-limits
+  });
+  for (const share of leftovers) {
+    console.log(`[bot] checkEndedShareCleanup: cleaning up the Discord copy of ended share ${share.id}`);
+    await revokeDiscordShare(share.id).catch((err) =>
+      console.error(`[bot] checkEndedShareCleanup: clean-up failed for share ${share.id}:`, err),
+    );
   }
 }
 

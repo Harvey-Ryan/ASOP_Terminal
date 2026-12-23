@@ -14,6 +14,8 @@
 export const LIVE_CHANNEL = 'asop_live';
 /** Most topics one browser stream may watch. */
 export const LIVE_MAX_TOPICS = 24;
+/** Every help call change (v1.74.0). */
+export const HELP_TOPIC = 'help:all';
 
 type Row = Record<string, unknown>;
 
@@ -25,6 +27,10 @@ export interface LiveLookups {
   lootAuctionSession(auctionId: string): Promise<string | null>;
   /** Auction (DKP auction) id → its Discord server id */
   auctionGuild(auctionId: string): Promise<string | null>;
+  /** Event id → its host's Discord server id */
+  eventGuild(eventId: string): Promise<string | null>;
+  /** Party id → the Discord ids of its members now (v1.75.0; never cached: members come and go) */
+  partyMembers?(partyId: string): Promise<string[]>;
 }
 
 interface LiveModelSpec {
@@ -62,7 +68,51 @@ export const LIVE_MODELS: Record<string, LiveModelSpec> = {
   },
   Trade: { keys: ['id'], topics: async (r) => [t('trade', r.id)] },
   TradeMessage: { keys: ['tradeId'], topics: async (r) => [t('trade', r.tradeId)] },
+  // The desktop overlay's Events tab (v1.68.0): "events in this host server changed".
+  // Only the desktop stream listens; browsers can't ask for it (isLiveTopic).
+  // Partner API (v1.80.0): "pe:<eventId>" (the event changed) and "pr:<eventId>" (its roster
+  // changed) feed the partners' change feed (API lib/partnerChanges.ts). No stream accepts them.
+  Event: { keys: ['id', 'guildId'], topics: async (r) => [t('events-guild', r.guildId), t('pe', r.id)] },
+  EventRsvp: {
+    keys: ['eventId'],
+    topics: async (r, look) => [
+      t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string))),
+      t('pr', r.eventId),
+    ],
+  },
+  EventWaitlist: {
+    keys: ['eventId'],
+    topics: async (r, look) => [
+      t('events-guild', str(r.eventId) && (await look.eventGuild(r.eventId as string))),
+      t('pr', r.eventId),
+    ],
+  },
+  // Help calls (v1.74.0): one topic for all calls; only the desktop stream listens (isLiveTopic
+  // refuses it from browsers), and who may see which call is checked when the app refetches.
+  // Live readings (vitals, game server) are written without a notice (lib/desktopHelp.ts).
+  HelpCall: { keys: ['id'], topics: async () => [HELP_TOPIC] },
+  HelpOnIt: { keys: ['helpCallId'], topics: async () => [HELP_TOPIC] },
+  // Parties (v1.75.0): one topic per person ("your party, or an ask for you, changed"), for every
+  // member of the party and the one the row is about (someone who just left). Desktop stream only.
+  // Heartbeats (online state, vitals) are written without a notice: members get them on their own beat.
+  Party: {
+    keys: ['id'],
+    topics: async (r, look) => partyMeTopics(look, str(r.id), null),
+  },
+  PartyMember: {
+    keys: ['partyId', 'discordId'],
+    topics: async (r, look) => partyMeTopics(look, str(r.partyId), str(r.discordId)),
+  },
+  PartyAsk: { keys: ['toId'], topics: async (r) => [t('party-me', r.toId)] },
+  // A crew call, emote or callout: everyone in the party refetches at once (who it reaches is checked then).
+  PartyEvent: { keys: ['partyId'], topics: async (r, look) => partyMeTopics(look, str(r.partyId), null) },
 };
+
+async function partyMeTopics(look: LiveLookups, partyId: string | null, also: string | null) {
+  const ids = new Set<string>(partyId && look.partyMembers ? await look.partyMembers(partyId) : []);
+  if (also) ids.add(also);
+  return [...ids].map((id) => `party-me:${id}`);
+}
 
 /** Topics a browser may ask for. Server-wide ones are checked against the person's servers. */
 const TOPIC_RE = /^(loot|loot-event|trade|loot-guild|auctions):[A-Za-z0-9_-]{1,64}$/;
@@ -245,8 +295,15 @@ export function installLiveUpdates(
         db[delegateOf(model)].findMany({ where, select: Object.fromEntries(keys.map((k) => [k, true])), take: 500 }),
       lookups: {
         itemSession: findUniqueField('LootItem', 'sessionId'),
+        partyMembers: async (partyId) =>
+          (
+            (await db.partyMember.findMany({ where: { partyId }, select: { discordId: true }, take: 50 })) as {
+              discordId: string;
+            }[]
+          ).map((m) => m.discordId),
         lootAuctionSession: findUniqueField('LootAuction', 'sessionId'),
         auctionGuild: findUniqueField('Auction', 'guildId'),
+        eventGuild: findUniqueField('Event', 'guildId'),
       },
       queue,
       onError,
