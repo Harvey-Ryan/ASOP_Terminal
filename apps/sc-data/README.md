@@ -27,7 +27,7 @@ starts) is picked up by the next scheduled run.
    - gets the new files: when we hold a commit, only the files that changed
      since it (GitHub's compare API lists them, each is downloaded from
      raw.githubusercontent.com: `changedFiles`, `syncRawChanges`); on a first
-     run, "Sync now"/`SC_DATA_FORCE`, rewritten history, more than 2,500
+     run, "Sync now"/`SC_DATA_FORCE`, rewritten history, 300 or more
      changed files or a GitHub error, the commit's whole tarball (`syncRaw`).
      Either way only files whose bytes changed are written to
      `scdata_raw.file` (JSON is parsed by Postgres, not Node);

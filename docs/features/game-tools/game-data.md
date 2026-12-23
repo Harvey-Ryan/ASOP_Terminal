@@ -31,5 +31,5 @@
   wiki's own tools; only changed files committed, the build as the commit
   message). The worker downloads only the files changed since the commit it
   holds (`changedFiles` / `syncRawChanges`), and the whole tarball only on a
-  first run, "Sync now", rewritten history or more than 2,500 files. Setup:
+  first run, "Sync now", rewritten history or 300 or more files (GitHub lists no more). Setup:
   `scripts/scdata/README.md`.

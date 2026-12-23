@@ -77,22 +77,22 @@ export interface CompareAnswer {
   files?: { filename: string; status: string; previous_filename?: string }[];
 }
 
-/** Past this many changed files the tarball is quicker than file by file. */
-export const MAX_FILE_FETCHES = 2500;
-/** GitHub's compare lists at most 300 files a page and 3000 in all. */
-const COMPARE_PAGE = 300;
-const COMPARE_MAX = 3000;
+/**
+ * GitHub's compare lists at most 300 files, and its pages are pages of
+ * commits, not files: a one-commit compare of 29,000 changed files answered
+ * 300 on page 1 and none on page 2. So a list of 300 may be cut off.
+ */
+export const COMPARE_FILES_MAX = 300;
 
 /**
- * The changes in one compare answer (all its pages joined), or null when the
+ * The changes in one compare answer, or null when the
  * tarball has to be used: the new commit doesn't simply follow ours (history
  * rewritten), or the list is cut off at GitHub's limit.
  */
-export function changesFromCompare(pages: CompareAnswer[]): FileChange[] | null {
-  const first = pages[0];
-  if (!first || (first.status !== 'ahead' && first.status !== 'identical')) return null;
-  const files = pages.flatMap((p) => p.files ?? []);
-  if (files.length >= COMPARE_MAX) return null;
+export function changesFromCompare(answer: CompareAnswer | undefined): FileChange[] | null {
+  if (!answer || (answer.status !== 'ahead' && answer.status !== 'identical')) return null;
+  const files = answer.files ?? [];
+  if (files.length >= COMPARE_FILES_MAX) return null;
   const out = new Map<string, FileChange['kind']>();
   for (const f of files) {
     if (f.previous_filename && f.previous_filename !== f.filename) out.set(f.previous_filename, 'remove');
@@ -108,32 +108,22 @@ export function changesFromCompare(pages: CompareAnswer[]): FileChange[] | null 
  * many changes, or GitHub didn't answer).
  */
 export async function changedFiles(cfg: UpstreamConfig, base: string, head: string): Promise<FileChange[] | null> {
-  const pages: CompareAnswer[] = [];
+  let answer: CompareAnswer;
   try {
-    for (let page = 1; page <= COMPARE_MAX / COMPARE_PAGE; page++) {
-      const res = await fetch(
-        `https://api.github.com/repos/${cfg.repo}/compare/${base}...${head}?per_page=${COMPARE_PAGE}&page=${page}`,
-        {
-          headers: {
-            Accept: 'application/vnd.github+json',
-            'User-Agent': 'asop-sc-data',
-            ...(cfg.token ? { Authorization: `Bearer ${cfg.token}` } : {}),
-          },
-        },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as CompareAnswer;
-      pages.push(body);
-      if ((body.files?.length ?? 0) < COMPARE_PAGE) break;
-    }
+    const res = await fetch(`https://api.github.com/repos/${cfg.repo}/compare/${base}...${head}`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'asop-sc-data',
+        ...(cfg.token ? { Authorization: `Bearer ${cfg.token}` } : {}),
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    answer = (await res.json()) as CompareAnswer;
   } catch (err) {
     console.warn(`[sc-data] Could not list the changed files (${(err as Error).message}); reading the whole tarball`);
     return null;
   }
-  const changes = changesFromCompare(pages);
-  if (!changes) return null;
-  if (changes.filter((c) => c.kind === 'write').length > MAX_FILE_FETCHES) return null;
-  return changes;
+  return changesFromCompare(answer);
 }
 
 /** One file as it is at `sha` (public repos). */
