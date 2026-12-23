@@ -163,7 +163,7 @@ try {
 
   # ── 3. Extract (unless this build's files are already there) ─────────────
   $have = Quiet { docker compose --project-directory $dumper exec -T scdatadumper cat import/.asop-build }
-  if ($have -eq $Build -and -not $Force) {
+  if ($have -eq $Build) {
     Step "Using the files already extracted for $Build"
   } else {
     Step "Extracting from $p4k (takes a while)"
