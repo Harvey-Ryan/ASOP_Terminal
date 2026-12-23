@@ -9,16 +9,16 @@ import type { ApiResponse, ServerImageDto, ImageUsageDto } from '@dem/shared';
 import {
   guildUploadDir,
   guildUsage,
-  optimiseUpload,
+  addServerImage,
   serverCapBytes,
   forgetStorageReport,
   ImageRejected,
+  LibraryFull,
+  mbWords,
   UPLOAD_MAX_INPUT_BYTES,
 } from '../../lib/uploads.js';
 
 export const imagesRouter = Router();
-
-const mb = (b: number) => `${(b / 1024 / 1024).toFixed(b < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 
 function toDto(img: {
   id: string;
@@ -113,7 +113,7 @@ imagesRouter.post('/:guildId/images', requireAuth, (req, res, next) => {
           const message =
             err instanceof multer.MulterError
               ? err.code === 'LIMIT_FILE_SIZE'
-                ? `That file is too big (the most is ${mb(UPLOAD_MAX_INPUT_BYTES)}).`
+                ? `That file is too big (the most is ${mbWords(UPLOAD_MAX_INPUT_BYTES)}).`
                 : err.message
               : err instanceof Error && err.message === 'Only image files are allowed'
                 ? err.message
@@ -128,43 +128,20 @@ imagesRouter.post('/:guildId/images', requireAuth, (req, res, next) => {
           return;
         }
 
-        // Shrink and re-encode it, then check the server's cap (v1.40.0).
-        let saved: Awaited<ReturnType<typeof optimiseUpload>>;
+        // Shrink and re-encode it, check the server's cap (v1.40.0), add it to the library.
+        let image: Awaited<ReturnType<typeof addServerImage>>;
         try {
-          saved = await optimiseUpload(file.path);
+          image = await addServerImage(guildId, file.path);
         } catch (e) {
-          if (e instanceof ImageRejected) {
-            res.status(400).json({ success: false, error: e.message } satisfies ApiResponse);
+          if (e instanceof ImageRejected || e instanceof LibraryFull) {
+            const status = e instanceof LibraryFull ? 413 : 400;
+            res.status(status).json({ success: false, error: e.message } satisfies ApiResponse);
             return;
           }
           console.error('[images] upload:', e);
           res.status(500).json({ success: false, error: 'Upload failed' } satisfies ApiResponse);
           return;
         }
-        forgetStorageReport();
-        const cap = serverCapBytes();
-        const used = await guildUsage(guildId);
-        if (used.bytes > cap) {
-          fs.unlink(path.join(guildUploadDir(guildId), saved.filename), () => {});
-          res.status(413).json({
-            success: false,
-            error: `This server's image library is full (${mb(used.bytes - saved.bytes)} of ${mb(cap)} used). Delete some images to make room.`,
-          } satisfies ApiResponse);
-          return;
-        }
-
-        // Place new image at the end of the current sort order
-        const maxRow = await prisma.serverImage.findFirst({
-          where: { guildId },
-          orderBy: { sortOrder: 'desc' },
-          select: { sortOrder: true },
-        });
-        const sortOrder = (maxRow?.sortOrder ?? -1) + 1;
-
-        const url = `/uploads/${guildId}/${saved.filename}`;
-        const image = await prisma.serverImage.create({
-          data: { guildId, filename: saved.filename, url, sortOrder },
-        });
 
         res.status(201).json({ success: true, data: toDto(image) } satisfies ApiResponse<ServerImageDto>);
       });

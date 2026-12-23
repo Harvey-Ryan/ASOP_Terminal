@@ -156,6 +156,24 @@ async function world() {
       },
     },
   });
+  // v1.83.0: Claude connected as them.
+  await prisma.connectorGrant.create({
+    data: {
+      userId: user.id,
+      accessHash: 'hash-of-an-access-token',
+      refreshHash: 'hash-of-a-refresh-token',
+      accessExpiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+  await prisma.connectorAuth.create({
+    data: {
+      userId: user.id,
+      requestHash: 'hash-of-a-request',
+      redirectUri: 'https://claude.ai/api/mcp/auth_callback',
+      codeChallenge: 'x',
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
   // v1.56.0: assistant counts, a flagged question and the privacy notice.
   await prisma.aiUsage.create({
     data: {
@@ -306,6 +324,7 @@ describe('your data', () => {
     expect(data.desktopApps.devices).toEqual([
       expect.objectContaining({ label: "Rook's PC", webLinks: [expect.objectContaining({ path: '/dashboard/jobs' })] }),
     ]);
+    expect(data.claudeConnector.connections).toEqual([expect.objectContaining({ revokedAt: null })]);
     expect(res.text).not.toMatch(/hash-of-/);
     expect(data.desktopApps.actionsFromYourApps).toEqual([
       expect.objectContaining({ action: 'job.take', targetId: 'job1', result: 'ok', ref: 'REF123' }),
@@ -372,6 +391,8 @@ describe('your data', () => {
     expect(await prisma.partyAsk.count({ where: { toId: d } })).toBe(0);
     expect(await prisma.partyEvent.count({ where: { fromId: d } })).toBe(0);
     expect(await prisma.desktopToken.count({ where: { userId: w.user.id } })).toBe(0);
+    expect(await prisma.connectorGrant.count({ where: { userId: w.user.id } })).toBe(0);
+    expect(await prisma.connectorAuth.count({ where: { userId: w.user.id } })).toBe(0);
     expect(await prisma.desktopWebLink.count({ where: { codeHash: 'hash-of-a-web-link' } })).toBe(0);
     expect(await prisma.aiUsage.count({ where: { discordId: d } })).toBe(0);
     expect(await prisma.aiFlag.count({ where: { discordId: d } })).toBe(0);

@@ -63,6 +63,7 @@ export function pageTitle(pathname: string, serverName?: string | null): string 
     return `Admin · ${section} – ${SITE}`;
   }
   if (pathname.startsWith('/dashboard/settings/notifications')) return `Notifications – ${SITE}`;
+  if (pathname.startsWith('/dashboard/connect/claude')) return `Connect Claude – ${SITE}`;
   if (pathname.startsWith('/dashboard/fleet')) return `Your fleet – ${SITE}`;
   if (pathname.startsWith('/dashboard')) return `Dashboard – ${SITE}`;
   return SITE;

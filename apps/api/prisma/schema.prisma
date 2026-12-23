@@ -33,6 +33,8 @@ model User {
   notificationPrefs UserNotificationPrefs?
   memberPins        MemberPin[]
   desktopTokens     DesktopToken[]
+  connectorAuths    ConnectorAuth[]
+  connectorGrants   ConnectorGrant[]
 }
 
 /// OAuth tokens for a user/provider pair.
@@ -1773,6 +1775,52 @@ model DesktopWebLink {
   token DesktopToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
 
   @@index([tokenId])
+}
+
+/// Claude connector (v1.83.0): one sign-in on its way. Made when Claude sends
+/// someone to /api/oauth/authorize, approved on the website, then traded once for
+/// a grant. Only the SHA-256 of the request id and of the code are kept; rows are
+/// deleted once expired. docs/features/connector/claude-connector.md
+model ConnectorAuth {
+  id            String    @id @default(cuid())
+  requestHash   String    @unique
+  redirectUri   String
+  state         String?
+  /// PKCE S256 challenge
+  codeChallenge String
+  /// Who approved it
+  userId        String?
+  codeHash      String?   @unique
+  /// The grant the code was traded for: the code turning up again revokes it
+  grantId       String?
+  usedAt        DateTime?
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Claude connector (v1.83.0): Claude connected as one person. Both tokens are
+/// stored as SHA-256 only; refreshing replaces both.
+model ConnectorGrant {
+  id              String    @id @default(cuid())
+  userId          String
+  accessHash      String    @unique
+  accessExpiresAt DateTime
+  refreshHash     String    @unique
+  /// The refresh token before this one: using it again long after means a copy leaked
+  prevRefreshHash String?   @unique
+  rotatedAt       DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  lastUsedAt      DateTime  @default(now())
+  revokedAt       DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /// A sign-in code a desktop app is showing, waiting for its person to approve it

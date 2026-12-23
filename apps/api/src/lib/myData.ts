@@ -86,6 +86,7 @@ export async function exportMyData(userId: string) {
     partiesLed,
     partyAsks,
     partyEvents,
+    claudeConnections,
   ] = await Promise.all([
     prisma.account.findMany({
       where: { userId },
@@ -351,6 +352,12 @@ export async function exportMyData(userId: string) {
       orderBy: { id: 'asc' },
       select: { kind: true, what: true, toSquad: true, at: true },
     }),
+    // Claude connector (v1.83.0): connections, without their tokens.
+    prisma.connectorGrant.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true, lastUsedAt: true, revokedAt: true },
+    }),
   ]);
 
   // Trades on their listings, with the whole conversation (it's theirs too).
@@ -483,6 +490,10 @@ export async function exportMyData(userId: string) {
       keysMade: partnerKeysMade,
       eventSharesChanged: partnerSharesChanged,
       proposalsAnswered: partnerProposalsAnswered,
+    },
+    claudeConnector: {
+      about: 'Claude connected to ASOP as you (its sign-in keys are never shown).',
+      connections: claudeConnections,
     },
     desktopApps: {
       about: 'Desktop apps signed in to ASOP as you (their sign-in keys are never shown), and what they sent.',
@@ -622,6 +633,9 @@ export async function deleteMyData(userId: string): Promise<DeleteResult> {
       await tx.wikeloProgress.deleteMany({ where: { discordId: d } });
       // Desktop link (v1.66.0): devices signed out and forgotten, synced data gone.
       await tx.desktopToken.deleteMany({ where: { userId } });
+      // Claude connector (v1.83.0): disconnected and forgotten.
+      await tx.connectorAuth.deleteMany({ where: { userId } });
+      await tx.connectorGrant.deleteMany({ where: { userId } });
       await tx.deviceAuthRequest.deleteMany({ where: { approvedByUserId: userId } });
       await tx.ownedBlueprint.deleteMany({ where: { discordId: d } });
       await tx.blueprintSharing.deleteMany({ where: { discordId: d } });
