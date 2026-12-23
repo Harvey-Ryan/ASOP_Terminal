@@ -336,6 +336,9 @@ export const ADMIN_SETTING_FIELDS: readonly AdminSettingField[] = [
   { key: 'logoUrl', label: 'Briefing logo (image link)', group: 'General', type: 'text', maxLength: 1000 },
   { key: 'allianceTag', label: 'Ally tag', group: 'General', type: 'text', maxLength: 4 },
   { key: 'activityHeatmapPublic', label: 'Members can see activity heat maps', group: 'General', type: 'boolean' },
+  { key: 'pttAutoEnabled', label: 'Automatic push-to-talk', group: 'General', type: 'boolean' },
+  { key: 'pttThreshold', label: 'Push-to-talk from (people)', group: 'General', type: 'int', min: 2, max: 99 },
+  { key: 'pttEventVcs', label: 'Automatic push-to-talk in event channels', group: 'General', type: 'boolean' },
   { key: 'tournamentHideElo', label: 'Hide tournament ELO', group: 'General', type: 'boolean' },
 
   { key: 'eventCreatorRoles', label: 'Can create events', group: 'Roles', type: 'roles' },

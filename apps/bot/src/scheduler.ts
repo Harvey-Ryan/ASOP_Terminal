@@ -23,6 +23,7 @@ import { measurePaced, pacedSleep as sleep } from './utils/pacing.js';
 import { SETUP_MAX_ATTEMPTS, afterSetupAttempt } from './utils/setupRetry.js';
 import { recordDeployment, refreshStatusEmbeds } from './services/statusService.js';
 import { checkFleetNudges } from './services/fleetService.js';
+import { syncAllPushToTalk } from './services/pushToTalkService.js';
 import { announceStarStrings } from './services/starStringsService.js';
 
 /** Like Promise.allSettled(items.map(fn)), but at most `limit` at a time; results keep their order. */
@@ -73,6 +74,7 @@ const LIFECYCLE_CHECKS: [string, () => Promise<void>][] = [
   ['checkEventStart', checkEventStart],
   ['checkVcCreation', checkVcCreation],
   ['checkVcActivity', checkVcActivity],
+  ['syncAllPushToTalk', syncAllPushToTalk],
   ['checkInactivityEnd', checkInactivityEnd],
   ['checkStuckActiveEvents', checkStuckActiveEvents],
   ['checkEventEnd', checkEventEnd],

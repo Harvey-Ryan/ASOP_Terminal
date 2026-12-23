@@ -59,6 +59,11 @@ export interface GuildSettingsData {
   gameNotice: string | null;
   gameNoticeUntil: string | null;
   gameHangout: string | null;
+  /** Automatic push-to-talk (v1.84.0) */
+  pttAutoEnabled: boolean;
+  pttThreshold: number;
+  pttChannelIds: string[];
+  pttEventVcs: boolean;
 }
 
 export interface GuildMyPermissions {

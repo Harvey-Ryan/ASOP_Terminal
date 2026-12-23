@@ -43,6 +43,7 @@ export function templateDto(t: EventTemplate, guildId: string, uses: { usedAt: D
     roles: parseRoles(t.roles),
     vcNames: JSON.parse(t.vcNames || '[]') as string[],
     briefingChannel: t.briefingChannel,
+    vcPtt: t.vcPtt,
     imageUrl: t.imageUrl,
     rosterSlots: JSON.parse(t.rosterSlots || '[]'),
     reminderMinutes: JSON.parse(t.reminderMinutes || '[]'),
@@ -93,6 +94,7 @@ export async function applyTemplateToNewEvent(opts: {
     roles: string;
     vcNames: string;
     briefingChannel: boolean;
+    vcPtt: boolean;
     imageUrl: string | null;
   };
   byDiscordId: string;
@@ -114,6 +116,7 @@ export async function applyTemplateToNewEvent(opts: {
         roles: event.roles,
         vcNames: event.vcNames,
         briefingChannel: event.briefingChannel,
+        vcPtt: event.vcPtt,
         imageUrl: event.imageUrl,
       },
     });

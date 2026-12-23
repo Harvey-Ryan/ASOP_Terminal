@@ -224,6 +224,33 @@ describe('PATCH /:guildId/settings', () => {
     expect(cleared.body.data.starStringsChannelId).toBeNull();
   });
 
+  it('automatic push-to-talk: off by default, saved, checked, managers only (v1.84.0)', async () => {
+    const guild = await createGuild();
+    const [agent] = await makeManagerAgent(guild.guildId);
+    const url = `/api/guilds/${guild.guildId}/settings`;
+    expect((await agent.get(url)).body.data).toMatchObject({
+      pttAutoEnabled: false,
+      pttThreshold: 10,
+      pttChannelIds: [],
+      pttEventVcs: false,
+    });
+    const id = '100000000000000007';
+    const saved = await agent
+      .patch(url)
+      .send({ pttAutoEnabled: true, pttThreshold: 15, pttChannelIds: [id, id], pttEventVcs: true });
+    const want = { pttAutoEnabled: true, pttThreshold: 15, pttChannelIds: [id], pttEventVcs: true };
+    expect(saved.body.data).toMatchObject(want);
+    expect((await agent.get(url)).body.data).toMatchObject(want);
+
+    for (const bad of [{ pttThreshold: 1 }, { pttThreshold: 100 }, { pttThreshold: 2.5 }, { pttChannelIds: ['../1'] }])
+      expect((await agent.patch(url).send(bad)).status).toBe(400);
+
+    const member = await createUser();
+    const other = request.agent(app);
+    await other.post('/test/login').send({ userId: member.id, managedGuildIds: [] });
+    expect((await other.patch(url).send({ pttAutoEnabled: false })).status).toBe(403);
+  });
+
   it('patches all five fields in a single request — all round-trip correctly', async () => {
     const guild = await createGuild();
     const [agent] = await makeManagerAgent(guild.guildId);

@@ -22,6 +22,7 @@ import { handleShareButton } from './services/shareNoticeService.js';
 import { invalidateStatusTargets } from './services/statusService.js';
 import { startInternalServer } from './internal.js';
 import { botHeartbeat, captureBotConsole, botErrors, withInteraction, withRef } from './utils/errorLog.js';
+import { syncPushToTalk } from './services/pushToTalkService.js';
 import { sendWelcome } from './services/welcomeService.js';
 import { adminFeedTick } from './services/adminFeedService.js';
 import * as eventCommand from './commands/event.js';
@@ -901,6 +902,10 @@ client.on(Events.GuildScheduledEventUserAdd, async (scheduledEvent, user) => {
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   const leftChannelId = oldState.channelId;
   const joinedChannelId = newState.channelId;
+
+  // Push-to-talk by headcount (v1.84.0): every join, leave and move, not mutes.
+  if (leftChannelId !== joinedChannelId)
+    void syncPushToTalk(newState.guild.id).catch((err) => console.error('[bot] Push-to-talk update failed:', err));
 
   // VC deletion is handled by the scheduler (checkEndedEvents) with a 5-minute
   // empty-VC timer so members have time to wind down after the event ends.

@@ -30,6 +30,7 @@ import { adminFeedTick } from './services/adminFeedService.js';
 import { isWaitlistMoves, notifyWaitlistMoves } from './services/waitlistService.js';
 import { notifyJobTaken, syncJobMessages } from './services/jobService.js';
 import { announceStarStrings } from './services/starStringsService.js';
+import { syncPushToTalk } from './services/pushToTalkService.js';
 import { announceBriefing } from './services/briefingService.js';
 import {
   setupDiscordForTournament,
@@ -441,6 +442,16 @@ export function startInternalServer() {
       res.writeHead(202).end();
       await postOrUpdateStandaloneAuctionMessage(auctionId).catch((err) =>
         console.error(`[bot:internal] postOrUpdateStandaloneAuctionMessage (close) failed for ${auctionId}:`, err),
+      );
+      return;
+    }
+
+    // Push-to-talk settings or an event's switch changed (v1.84.0).
+    const pttMatch = req.url?.match(/^\/trigger\/ptt\/(\d+)(?:\/([^/]+))?$/);
+    if (pttMatch) {
+      res.writeHead(202).end();
+      await syncPushToTalk(pttMatch[1]!, pttMatch[2]).catch((err) =>
+        console.error(`[bot:internal] syncPushToTalk failed for ${pttMatch[1]}:`, err),
       );
       return;
     }

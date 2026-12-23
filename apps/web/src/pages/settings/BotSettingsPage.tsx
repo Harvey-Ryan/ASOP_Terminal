@@ -1,3 +1,4 @@
+import { PTT_FORM_DEFAULT, PushToTalkSettings, pttFormOf, type PushToTalkForm } from './PushToTalkSettings';
 import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -261,6 +262,7 @@ export function BotSettingsPage() {
   const [noticeDays, setNoticeDays] = useState(GAME_NOTICE_DEFAULT_DAYS);
   const [gameHangout, setGameHangout] = useState<string | null>(null);
   const [gameTouched, setGameTouched] = useState(false);
+  const [ptt, setPtt] = useState<PushToTalkForm>(PTT_FORM_DEFAULT);
   const [dirty, setDirty] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
 
@@ -276,6 +278,7 @@ export function BotSettingsPage() {
       setGameNotice(live ? (saved.gameNotice ?? '') : '');
       setGameHangout(saved.gameHangout ?? null);
       setGameTouched(false);
+      setPtt(pttFormOf(saved));
       setDirty(false);
     }
   }, [saved]);
@@ -315,6 +318,7 @@ export function BotSettingsPage() {
         statusChannelId,
         starStringsChannelId,
         logoUrl,
+        ...ptt,
         ...(gameTouched
           ? {
               gameNotice: gameNotice.trim() || null,
@@ -524,6 +528,19 @@ export function BotSettingsPage() {
               ))}
             </select>
           </div>
+
+          <div className="border-t border-border" />
+
+          {/* Automatic push-to-talk (v1.84.0) */}
+          <PushToTalkSettings
+            channels={channels}
+            value={ptt}
+            onChange={(v) => {
+              setPtt(v);
+              setDirty(true);
+              setSavedFlash(false);
+            }}
+          />
 
           <div className="border-t border-border" />
 

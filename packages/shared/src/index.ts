@@ -176,6 +176,8 @@ export interface CreateEventBody {
   vcNames?: string[];
   /** Whether to create an additional PTT-enforced Briefing VC */
   briefingChannel?: boolean;
+  /** Push-to-talk in all of the event's voice channels (v1.84.0) */
+  vcPtt?: boolean;
   /** URL path to cover image */
   imageUrl?: string;
   /** Stable template ID carried from the Repeat button or Templates list — records and updates the template on create */
@@ -259,6 +261,8 @@ export interface EventDto {
   roles: EventRole[];
   vcNames: string[];
   briefingChannel: boolean;
+  /** Push-to-talk in all of the event's voice channels (v1.84.0) */
+  vcPtt: boolean;
   imageUrl: string | null;
   vcIds: string[];
   discordEventId: string | null;
@@ -787,6 +791,7 @@ export interface EventTemplateDto {
   roles: EventRole[];
   vcNames: string[];
   briefingChannel: boolean;
+  vcPtt: boolean;
   rosterSlots: RosterSlot[];
   reminderMinutes: number[];
   defaultDuration: number | null;
@@ -812,6 +817,7 @@ export interface UpsertEventTemplateBody {
   roles?: EventRole[];
   vcNames?: string[];
   briefingChannel?: boolean;
+  vcPtt?: boolean;
   /** Minutes */
   defaultDuration?: number | null;
   /** "Save as template": copy this event's details (and its briefing, if any) */
@@ -975,3 +981,4 @@ export * from './desktopModels.js';
 export * from './partner.js';
 export * from './connector.js';
 export * from './lootCommodities.js';
+export * from './pushToTalk.js';

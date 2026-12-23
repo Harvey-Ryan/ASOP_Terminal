@@ -1,3 +1,4 @@
+import { syncPushToTalk } from './pushToTalkService.js';
 import { createHash } from 'node:crypto';
 import {
   ActionRowBuilder,
@@ -124,6 +125,10 @@ export async function createVcsForEvent(eventId: string): Promise<void> {
       where: { id: event.id },
       data: { vcIds: JSON.stringify(createdIds), lastVcActivityAt: new Date() },
     });
+    // The event's push-to-talk switch (v1.84.0). After creating them, so they keep their category's permissions.
+    await syncPushToTalk(event.guildId).catch((err) =>
+      console.error(`[bot] Push-to-talk for event ${eventId} failed:`, err),
+    );
 
     if (event.threadId && createdIds.length > 0) {
       const thread = await client.channels.fetch(event.threadId).catch(() => null);
@@ -1081,6 +1086,7 @@ export async function spawnNextRecurrence(eventId: string) {
       roles: event.roles,
       vcNames: event.vcNames,
       briefingChannel: event.briefingChannel,
+      vcPtt: event.vcPtt,
       imageUrl: event.imageUrl,
       pollData: event.pollData ?? null,
       recurEndsAt: event.recurEndsAt ?? null,

@@ -193,6 +193,12 @@ model GuildSettings {
   jobsChannelId             String?
   /// Officers hid the setup checklist card on the server page (v1.15.0); Module Settings still shows it
   setupHidden               Boolean   @default(false)
+  /// Automatic push-to-talk (v1.84.0): on in the chosen voice channels (JSON string[] of ids), and in
+  /// event voice channels when pttEventVcs, once pttThreshold people are in one
+  pttAutoEnabled            Boolean   @default(false)
+  pttThreshold              Int       @default(10)
+  pttChannelIds             String    @default("[]")
+  pttEventVcs               Boolean   @default(false)
   /// Channel that message lives in, so a moved setting can clean up the old one (bot-managed)
   statusMessageChannelId    String?
   /// Hash of the last embed content posted, to skip edits when nothing changed (bot-managed)
@@ -202,6 +208,20 @@ model GuildSettings {
 
   guildId String @unique
   guild   Guild  @relation(fields: [guildId], references: [id], onDelete: Cascade)
+}
+
+/// A voice channel the bot made push-to-talk (v1.84.0), so only its own changes are undone.
+model PttLock {
+  channelId String   @id
+  /// Discord server id
+  guildId   String
+  /// @everyone's Use Voice Activity before: none (no entry) | neutral | allow
+  previous  String
+  /// The notice in the channel's chat, removed again with the lock
+  noticeId  String?
+  createdAt DateTime @default(now())
+
+  @@index([guildId])
 }
 
 // ── Events ────────────────────────────────────────────────────────────────────
@@ -241,6 +261,8 @@ model Event {
   vcNames         String    @default("[]")
   /// Whether to create an additional PTT-enforced Briefing VC for this event
   briefingChannel Boolean   @default(false)
+  /// Push-to-talk in all of this event's voice channels (v1.84.0); can be switched while it runs
+  vcPtt           Boolean   @default(false)
   /// URL path to cover image stored in the server image library
   imageUrl        String?
 
@@ -540,6 +562,7 @@ model EventTemplate {
   // JSON: string[]
   vcNames         String  @default("[]")
   briefingChannel Boolean @default(false)
+  vcPtt           Boolean @default(false)
   // JSON: RosterSlot[]  – [{ id, name, emoji?, maxCount, required }]
   rosterSlots     String  @default("[]")
   // JSON: number[]      – minutes before event start, e.g. [1440, 60, 15]

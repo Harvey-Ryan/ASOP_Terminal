@@ -150,6 +150,10 @@ function eventsAdminContent() {
         auto-create VCs 30 minutes before the event starts.
       </P>
       <P>
+        Turn on <B>Push-to-Talk</B> under the voice channels to stop voice activity in them. Once the event exists, the{' '}
+        <B>Push-to-talk</B> button on its card switches it at any time, also while people are in the channels.
+      </P>
+      <P>
         Events are posted to the configured Discord forum channel and scheduled event channel automatically. A thread is
         created in the forum post for announcements and loot results.
       </P>
@@ -788,6 +792,10 @@ function settingsContent(dkpLabel: string) {
         standalone auctions. In <B>Loot</B> settings you can optionally set a channel for standalone loot results (event
         loot is posted in the event's forum post). In <B>Tournaments</B> settings, configure the bracket announcement
         forum channel, the H2H results channel, and the ELO visibility toggle.
+      </P>
+      <P>
+        In <B>Org Settings</B>, <B>Automatic Push-to-Talk</B> switches your busiest voice channels to push-to-talk once
+        enough people are in them, and back when it quiets down.
       </P>
       <Divider />
       <H>RSI Org Tag</H>

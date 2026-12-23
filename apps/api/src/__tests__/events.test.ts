@@ -140,6 +140,26 @@ describe('POST /:guildId/events — JSON field integrity', () => {
     expect(res.body.data.vcNames).toEqual(vcNames);
   });
 
+  it('push-to-talk: off by default, set when creating, switched while the event runs (v1.84.0)', async () => {
+    const guild = await createGuild();
+    const [agent] = await makeManagerAgent(guild.guildId);
+    const url = `/api/guilds/${guild.guildId}/events`;
+    const body = { name: 'PTT', startTime: new Date(Date.now() + 3600_000).toISOString(), vcNames: ['Ops'] };
+
+    expect((await agent.post(url).send(body)).body.data.vcPtt).toBe(false);
+    const made = await agent.post(url).send({ ...body, vcPtt: true });
+    expect(made.body.data.vcPtt).toBe(true);
+    expect((await agent.post(url).send({ ...body, vcPtt: 'yes' })).status).toBe(400);
+
+    const one = `${url}/${made.body.data.id}`;
+    const off = await agent.patch(one).send({ vcPtt: false });
+    expect(off.status).toBe(200);
+    expect(off.body.data).toMatchObject({ vcPtt: false, name: 'PTT', vcNames: ['Ops'] });
+    // Other edits leave it alone.
+    await agent.patch(one).send({ vcPtt: true }).expect(200);
+    expect((await agent.patch(one).send({ name: 'Renamed' })).body.data.vcPtt).toBe(true);
+  });
+
   it('defaults roles and vcNames to empty arrays', async () => {
     const guild = await createGuild();
     const [agent] = await makeManagerAgent(guild.guildId);

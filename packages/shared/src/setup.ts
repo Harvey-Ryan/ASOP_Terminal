@@ -2,6 +2,8 @@
 // for ASOP to work there, including Discord permissions the bot lacks in the
 // channels it was given. The admin panel lists the same problems.
 
+import { parsePttChannelIds } from './pushToTalk.js';
+
 // ── Discord permissions ──────────────────────────────────────────────────────
 
 export const PERMS = {
@@ -14,6 +16,7 @@ export const PERMS = {
   EMBED_LINKS: 1n << 14n,
   ATTACH_FILES: 1n << 15n,
   READ_MESSAGE_HISTORY: 1n << 16n,
+  CONNECT: 1n << 20n,
   MANAGE_ROLES: 1n << 28n,
   MANAGE_EVENTS: 1n << 33n,
   MANAGE_THREADS: 1n << 34n,
@@ -42,7 +45,7 @@ export const BOT_PERMISSIONS: readonly [bigint, string, string][] = [
     'Manage Channels',
     'create and remove event voice channels, and make an event forum if none is chosen',
   ],
-  [PERMS.MANAGE_ROLES, 'Manage Roles', 'the loot draft picker role, and push-to-talk in briefing channels'],
+  [PERMS.MANAGE_ROLES, 'Manage Roles', 'the loot draft picker role, and push-to-talk in voice channels'],
   [PERMS.MANAGE_EVENTS, 'Manage Events', 'keep Discord events in step with ASOP'],
   [PERMS.CREATE_EVENTS, 'Create Events', "add events to Discord's Events list"],
   [PERMS.VIEW_AUDIT_LOG, 'View Audit Log', 'find who added the bot, to send them the setup link'],
@@ -126,6 +129,12 @@ const TEXT_NEEDS: Need = [
   [PERMS.VIEW_CHANNEL, 'View Channel'],
   [PERMS.SEND_MESSAGES, 'Send Messages'],
   [PERMS.EMBED_LINKS, 'Embed Links'],
+];
+/** Making a voice channel push-to-talk (v1.84.0). @everyone usually grants Connect, so the invite doesn't ask for it. */
+const PTT_NEEDS: Need = [
+  [PERMS.VIEW_CHANNEL, 'View Channel'],
+  [PERMS.CONNECT, 'Connect'],
+  [PERMS.MANAGE_ROLES, 'Manage Permissions'],
 ];
 /** The AI assistant replies to questions, in channels and their threads (v1.56.0). */
 const ASSISTANT_NEEDS: Need = [
@@ -306,7 +315,7 @@ export function setupChecklist({ settings: s, hasEvents, discord, assistantChann
       label: 'Let the bot manage roles',
       done: false,
       detail:
-        "The bot is missing Manage Roles, so the loot draft can't mark whose pick it is, and briefing channels can't be push-to-talk.",
+        "The bot is missing Manage Roles, so the loot draft can't mark whose pick it is, and voice channels can't be push-to-talk.",
       page: 'loot',
       broken: true,
     });
@@ -347,6 +356,28 @@ export function setupChecklist({ settings: s, hasEvents, discord, assistantChann
       const before = steps.length;
       channel(key, label, setting, page, TEXT_NEEDS, 'channel', '');
       if (steps[before]!.done) steps.pop(); // fine: nothing to show
+    }
+  }
+
+  // Automatic push-to-talk channels (v1.84.0): only problems are shown.
+  if (discord && s?.['pttAutoEnabled'] === true) {
+    for (const id of parsePttChannelIds(str('pttChannelIds'))) {
+      const ch = discord.channels.find((c) => c.id === id);
+      const have = ch
+        ? channelPermissions(base, discord.guildId, discord.botId, discord.botRoleIds, ch.permission_overwrites)
+        : 0n;
+      const missing = PTT_NEEDS.filter(([bit]) => !(have & bit)).map(([, n]) => n);
+      if (ch && !missing.length) continue;
+      steps.push({
+        key: `ptt-${id}`,
+        label: 'Automatic push-to-talk',
+        done: false,
+        broken: true,
+        detail: ch
+          ? `The bot is missing ${missing.join(', ')} in ${ch.name}, so it can't make it push-to-talk.`
+          : 'A chosen voice channel was deleted. Take it off the list.',
+        page: 'bot',
+      });
     }
   }
 
